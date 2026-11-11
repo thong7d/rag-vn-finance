@@ -1,0 +1,51 @@
+# Production platform task ledger
+
+A checked item requires authoritative evidence. Preserve the full approved objective across turns.
+
+## Foundation
+- [x] F1: Isolated Python 3.11 environment and runtime/dev lock; frozen install, lint and baseline build.
+- [x] F2: Branch, plan, acceptance contract and task ledger; preserve pre-existing files; atomic commits.
+
+## Week 1: safe and correct serving
+- [ ] S1: Attempt-aware generation/SSE; test midstream/all-provider failure, CRLF, fragmented Unicode, invalid frames, cancellation and authoritative done.
+- [ ] S2: AbortController and request isolation; active-session switch and per-message feedback state; browser verification.
+- [ ] S3: Guest bootstrap/cookie/origin/admin security and resource ownership; two-guest/forged/expired/legacy-ID abuse tests.
+- [ ] S4: Input limits, guest/IP/persistent daily-token quotas, max concurrency four and deadline 60s; overload and cleanup tests.
+- [ ] S5: Liveness/readiness and tracked startup/shutdown tasks; verify initialization/failure/cleanup behavior.
+
+## Week 2: immutable releases
+- [ ] D1: ReleaseManifest and canonical hashes; model/input/config-aware checkpoint/cache; dimension/finiteness validation.
+- [ ] D2: CLI validate/chunk/embed/build/package; content IDs, quarantine and reproducible controlled add/update/delete batch.
+- [ ] D3: Versioned SQLite original text/metadata + FTS and Qdrant candidate; checksum/count/ID validation; pinned HF publication.
+- [ ] D4: Manifest-bound serving and SQLite hydration without Qdrant preload; corruption refusal and consistent promotion/rollback.
+
+## Week 3: evaluation
+- [ ] E1: Shared serving/evaluation retrieval; per-list RRF and bounded parallel subqueries; degrade and order-invariance tests.
+- [ ] E2: Correct qrels Hit@5/MRR@5/nDCG; doc-group tuning/holdout split of 150 QA; source docs remain indexed.
+- [ ] E3: Thirty human-reviewed multi-hop/temporal/unanswerable/conflicting/injection examples with review provenance.
+- [ ] E4: Versioned AIO/RAGAS runners; explicit evaluator errors, fixed canary, budget/resume, confidence intervals and release gates.
+- [ ] E5: Serving-release baseline and dense/sparse/hybrid/rerank/decomposition ablations with complete run provenance.
+
+## Week 4: storage and observability
+- [ ] O1: Persist pending/success/failure/cancel before terminal events; feedback uniqueness; DB/FK/concurrency/recovery and migration tests.
+- [ ] O2: Thirty-day retention, pagination, least privilege, runtime/migration URL separation and pool cleanup; protect legacy history.
+- [ ] O3: Correlated JSON logs and OTel spans; RED/TTFT/token/cost/fallback/degraded metrics for all outcomes without content/secret leaks.
+- [ ] O4: Compose Prometheus/Grafana/traces and alerts; verify incident trace and failure alerts.
+
+## Week 5: CI and deployment
+- [ ] C1: Candidate PR unit/contract/integration/frontend/browser checks without production secrets; fresh/upgrade DB and Qdrant checks.
+- [ ] C2: Frozen installs, image build/scan/SBOM, dependency/secret scanning and documented risk triage.
+- [ ] C3: GHCR image digest + manifest deployment; one Render config, same-origin proxy, separate migration; readiness/post-deploy/rollback checks.
+- [ ] C4: Remote branch/environment protection, secrets and verified hosted deployment/CI execution.
+
+## Week 6: operational proof and portfolio
+- [ ] P1: Real-provider benchmark: 20 warm requests at concurrency two, TTFT p95 <=15s and completion p95 <=45s; separate cold starts; load/pool/memory/backpressure checks.
+- [ ] P2: Fault/rollback drill for 429/timeout/midstream/Cohere/embedding/DB/corrupt-index; abstention/degradation/recovery and postmortem.
+- [ ] P3: Correct README, architecture, ADRs, runbooks, before/after benchmark and measured costs; every number has a raw report/release.
+- [ ] P4: Playable 5–7 minute technical demo showing release, provenance/trace, provider failure, rejected candidate and rollback.
+- [ ] P5: Audit every original requirement against current test/build/browser/CI/deployment/evaluation evidence before goal completion.
+
+## Evidence
+- Initial audit: backend Ruff and frontend build pass, one Hook warning; fallback and CRLF defects reproduced.
+- Existing QA: 150 questions from 137 source documents.
+- Existing .venv references another machine; preserve it and use .venv-platform.

@@ -89,3 +89,5 @@ logs/
 # ── Misc ──────────────────────────────────────────────────────────────────────
 support_implementation/
 hf_space/
+
+.venv-platform/
