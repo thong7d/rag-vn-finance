@@ -91,3 +91,4 @@ support_implementation/
 hf_space/
 
 .venv-platform/
+*recovery-codes*.txt

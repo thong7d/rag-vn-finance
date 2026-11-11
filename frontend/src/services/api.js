@@ -3,7 +3,9 @@
  * All backend calls go through this module so the base URL stays in one place.
  */
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { readChatStream } from "./sse";
+
+const API_BASE = import.meta.env.VITE_API_URL || "";
 
 // ── Session / User Identity ───────────────────────────────────────────────────
 
@@ -30,6 +32,10 @@ export function getSessionId() {
 /**
  * Start a new chat session — generates a fresh session UUID.
  */
+export function persistSession(sessionId) {
+  localStorage.setItem("rag_session_id", sessionId);
+}
+
 export function newSession() {
   const sessionId = crypto.randomUUID();
   localStorage.setItem("rag_session_id", sessionId);
@@ -56,9 +62,11 @@ export function newSession() {
  *     if (event.type === "error")   ...
  *   }
  */
-export async function* streamAsk(question, decompose = false, sessionId = "", userId = "") {
+export async function* streamAsk(question, decompose = false, sessionId = "", userId = "", options = {}) {
   const response = await fetch(`${API_BASE}/api/ask`, {
     method: "POST",
+    credentials: "same-origin",
+    signal: options.signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       question,
@@ -73,41 +81,7 @@ export async function* streamAsk(question, decompose = false, sessionId = "", us
     throw new Error(`HTTP ${response.status}: ${text}`);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split("\n\n");
-    buffer = parts.pop(); // keep incomplete last chunk
-
-    for (const part of parts) {
-      if (!part.trim()) continue;
-
-      // Parse SSE: "event: xxx\ndata: {...}"
-      const lines = part.split("\n");
-      let eventType = "message";
-      let dataStr = "";
-
-      for (const line of lines) {
-        if (line.startsWith("event: ")) eventType = line.slice(7).trim();
-        if (line.startsWith("data: ")) dataStr = line.slice(6).trim();
-      }
-
-      if (!dataStr) continue;
-
-      try {
-        const data = JSON.parse(dataStr);
-        yield { type: eventType, data };
-      } catch {
-        // ignore malformed SSE
-      }
-    }
-  }
+  yield* readChatStream(response.body, { signal: options.signal });
 }
 
 // ── Feedback API ──────────────────────────────────────────────────────────────
@@ -120,9 +94,11 @@ export async function* streamAsk(question, decompose = false, sessionId = "", us
  * @param {"up"|"down"} vote - User's vote
  * @param {string} [comment=""] - Optional free-text comment
  */
-export async function submitFeedback(messageId, userId, vote, comment = "") {
+export async function submitFeedback(messageId, userId, vote, comment = "", options = {}) {
   const response = await fetch(`${API_BASE}/api/feedback`, {
     method: "POST",
+    credentials: "same-origin",
+    signal: options.signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       message_id: messageId,
@@ -160,9 +136,10 @@ export async function fetchSessions(userId, limit = 20) {
  *
  * @param {string} sessionId
  */
-export async function fetchSessionMessages(sessionId) {
+export async function fetchSessionMessages(sessionId, { signal } = {}) {
   const url = `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/messages`;
-  const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const combinedSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
+  const resp = await fetch(url, { signal: combinedSignal });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return resp.json();
 }

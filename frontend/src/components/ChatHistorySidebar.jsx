@@ -24,22 +24,22 @@ export default function ChatHistorySidebar({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (isOpen && userId) {
-      loadSessions();
+    if (!isOpen || !userId) return;
+    let active = true;
+    async function loadSessions() {
+      setLoading(true);
+      try {
+        const res = await fetchSessions(userId);
+        if (active) setSessions(res.sessions || []);
+      } catch {
+        if (active) setSessions([]);
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-  }, [isOpen, userId]);
-
-  const loadSessions = async () => {
-    setLoading(true);
-    try {
-      const res = await fetchSessions(userId);
-      setSessions(res.sessions || []);
-    } catch (err) {
-      console.error("Failed to load sessions:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    void loadSessions();
+    return () => { active = false; };
+  }, [isOpen, userId, activeSessionId]);
 
   if (!isOpen) return null;
 
@@ -84,7 +84,8 @@ export default function ChatHistorySidebar({
                   : "";
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={s.session_id}
                     className={`session-item ${isActive ? "active" : ""}`}
                     onClick={() => {
@@ -92,9 +93,9 @@ export default function ChatHistorySidebar({
                       onClose();
                     }}
                   >
-                    <div className="session-question">{s.first_question || "New Chat"}</div>
-                    <div className="session-date">{dateStr}</div>
-                  </div>
+                    <span className="session-question">{s.first_question || "New Chat"}</span>
+                    <span className="session-date">{dateStr}</span>
+                  </button>
                 );
               })}
             </div>

@@ -7,7 +7,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - [x] F2: Branch, plan, acceptance contract and task ledger; preserve pre-existing files; atomic commits.
 
 ## Week 1: safe and correct serving
-- [ ] S1: Attempt-aware generation/SSE; test midstream/all-provider failure, CRLF, fragmented Unicode, invalid frames, cancellation and authoritative done.
+- [x] S1: Attempt-aware generation/SSE; test midstream/all-provider failure, CRLF, fragmented Unicode, invalid frames, cancellation and authoritative done.
 - [ ] S2: AbortController and request isolation; active-session switch and per-message feedback state; browser verification.
 - [ ] S3: Guest bootstrap/cookie/origin/admin security and resource ownership; two-guest/forged/expired/legacy-ID abuse tests.
 - [ ] S4: Input limits, guest/IP/persistent daily-token quotas, max concurrency four and deadline 60s; overload and cleanup tests.
@@ -49,3 +49,5 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Initial audit: backend Ruff and frontend build pass, one Hook warning; fallback and CRLF defects reproduced.
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
+
+- S1 evidence: generation RED 6 failed/2 passed; GREEN 8 passed; frontend 13 passed. SDK close contracts inspected. Frontend lint clean and production build passed. Browser/session race checks remain S2.

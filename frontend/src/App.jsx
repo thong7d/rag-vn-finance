@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import "./styles/index.css";
 import ChatInput from "./components/ChatInput";
 import ChatMessage from "./components/ChatMessage";
@@ -26,31 +26,47 @@ export default function App() {
     userId,
     submit,
     startNewSession,
+    selectSession,
   } = useChat();
 
   const [decompose, setDecompose] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [historyMessages, setHistoryMessages] = useState([]);
+  const [historyError, setHistoryError] = useState("");
+  const historyRequestRef = useRef(null);
+  useEffect(() => () => historyRequestRef.current?.abort(), []);
 
   // Sample chips only visible when idle (no answer, no loading)
   const showSamples = status === "idle" && !answer && !isLoading && historyMessages.length === 0;
 
   const handleSubmit = (question, decomp) => {
+    historyRequestRef.current?.abort();
+    setHistoryError("");
     setHistoryMessages([]);
     submit(question, decomp);
   };
 
   const handleSelectSession = async (sId) => {
+    historyRequestRef.current?.abort();
+    const controller = new AbortController();
+    historyRequestRef.current = controller;
+    selectSession(sId);
+    setHistoryError("");
+    setHistoryMessages([]);
     try {
-      const res = await fetchSessionMessages(sId);
-      setHistoryMessages(res.messages || []);
-    } catch (e) {
-      console.error("Failed to load session messages:", e);
+      const res = await fetchSessionMessages(sId, { signal: controller.signal });
+      if (historyRequestRef.current === controller && !controller.signal.aborted) {
+        setHistoryMessages(res.messages || []);
+      }
+    } catch {
+      if (!controller.signal.aborted) setHistoryError("Could not load this conversation. Please try again.");
     }
   };
 
   const handleNewSessionClick = () => {
+    historyRequestRef.current?.abort();
+    setHistoryError("");
     setHistoryMessages([]);
     startNewSession();
   };
@@ -149,6 +165,8 @@ export default function App() {
             activeModel={activeModel}
           />
 
+          {historyError && <p role="alert">{historyError}</p>}
+
           {/* History Messages View (when loading session from sidebar) */}
           {historyMessages.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: "1rem", marginBottom: "1.5rem" }}>
@@ -180,6 +198,7 @@ export default function App() {
           {/* Current Answer */}
           {(answer || isLoading) && historyMessages.length === 0 && (
             <ChatMessage
+              key={messageId || sessionId}
               answer={answer}
               isStreaming={status === "streaming" || status === "retrieving"}
               model={activeModel}
