@@ -38,7 +38,8 @@ The authenticated owner is checked before provider work. The response is UTF-8 t
 Exactly one terminal done/error event completes a stream. EOF without a terminal event is an error.
 Clients accept LF, CRLF or CR framing and fragmented UTF-8; malformed JSON or oversized frames fail.
 A session switch or new chat aborts the current request and discards responses from older requests.
-Successful durable completion before done is tracked separately under O1 in tasks/todo.md.
+Accepted requests are committed as pending before streaming; done follows the matching succeeded/answer commit.
+Failures and disconnects leave failed/cancelled records. See [storage transitions and migration preflight](storage.md).
 
 ## Process health
 

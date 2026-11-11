@@ -30,6 +30,8 @@ async def initialize_dependencies(app: FastAPI) -> None:
         raise RuntimeError("Persistent storage is required")
     if enabled:
         await check_db()
+        from services.request_store import recover_pending_requests
+        await recover_pending_requests()
     await asyncio.to_thread(get_sqlite_path)
 
     # Temporary legacy hydration; replaced by release-bound SQLite in D4.

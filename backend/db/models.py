@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any, List, Optional
 
-from sqlalchemy import String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func, false
+from sqlalchemy import CheckConstraint, UniqueConstraint, String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -37,6 +37,16 @@ class ChatSession(Base):
 class ChatMessage(Base):
     """Stores Q&A pairs, retrieval metadata, and performance metrics."""
     __tablename__ = "chat_messages"
+    __table_args__ = (
+        UniqueConstraint("request_id", name="uq_chat_messages_request_id"),
+        CheckConstraint("status IN ('pending','succeeded','failed','cancelled')", name="ck_chat_message_status"),
+    )
+
+    request_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    release_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="succeeded", server_default="succeeded", nullable=False)
+    error_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     session_id: Mapped[str] = mapped_column(
@@ -62,6 +72,7 @@ class ChatMessage(Base):
 class UserFeedback(Base):
     """Stores user votes (thumbs up/down) and comments on RAG answers."""
     __tablename__ = "user_feedbacks"
+    __table_args__ = (UniqueConstraint("message_id", "user_id", name="uq_feedback_message_user"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     message_id: Mapped[str] = mapped_column(

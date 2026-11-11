@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.schema import CreateSchema, DropSchema
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -37,8 +37,8 @@ MISSING_MESSAGE = "fdbadeaf-9b23-4553-8ccc-dcd253af596e"
 
 
 @pytest_asyncio.fixture
-async def history_db(monkeypatch):
-    database_url = os.environ.get("HISTORY_TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+async def history_db(monkeypatch, tmp_path):
+    database_url = os.environ.get("HISTORY_TEST_DATABASE_URL", "sqlite+aiosqlite:///" + (tmp_path / "ownership.sqlite").as_posix())
     postgres = database_url.startswith("postgresql")
     schema = "platform_ownership_" + uuid.uuid4().hex if postgres else None
     options = {"execution_options": {"schema_translate_map": {None: schema}}, "connect_args": {"ssl": False}} if postgres else {}
@@ -46,6 +46,10 @@ async def history_db(monkeypatch):
     if postgres:
         assert engine.url.database == "finance_test", "Only the isolated test database may be used"
         assert engine.url.host in {"127.0.0.1", "localhost", "postgres"}
+    if not postgres:
+        @event.listens_for(engine.sync_engine, "connect")
+        def enable_foreign_keys(connection, _):
+            connection.execute("PRAGMA foreign_keys=ON")
     created = False
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(db_engine, "engine", engine)

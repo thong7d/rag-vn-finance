@@ -12,20 +12,22 @@ Pipeline (async orchestration with SSE progress events):
   8. stream_answer()  — sources → token × N → done
 
 On any step failure:
-  event: error {message: str (user-friendly VN), detail: str (raw)}
+  event: error {code: str, message: str}; upstream details remain private.
 """
 
 import asyncio
 import json
 import time
 import uuid
+from contextlib import aclosing
 
 from typing import Annotated
-from fastapi import APIRouter, Depends
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import StringConstraints
 from core.security import get_guest_id
 from core.readiness import require_ready
-from fastapi.responses import StreamingResponse
+from core.streaming import OwnedStreamingResponse
 from pydantic import BaseModel
 
 from core.config import get_settings
@@ -34,6 +36,7 @@ from services import retrieval as retrieval_service
 from services.decomposer import decompose_query
 from services.generation import stream_answer
 from services.audit_logger import authorize_session
+from services.request_store import begin_request, complete_request, fail_request
 
 logger = setup_logger("AskRouter")
 router = APIRouter()
@@ -45,27 +48,9 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _classify_error(e: Exception) -> str:
-    """Map low-level exceptions to user-friendly Vietnamese error messages."""
-    msg = str(e).lower()
-    if any(k in msg for k in ["nameresolutionerror", "no address", "failed to resolve", "gaierror", "dns"]):
-        return "🔌 Embedding service temporarily unavailable (DNS error). Please try again in a few minutes."
-    if "timeout" in msg:
-        return "⏱️ Connection to service timed out. Please try again."
-    if any(k in msg for k in ["429", "rate limit", "toomanyrequests", "quota"]):
-        return "⚠️ API rate limit reached. Please try again in a few minutes."
-    if any(k in msg for k in ["401", "unauthorized", "invalid token"]):
-        return "🔑 API authentication error. Please check server configuration."
-    if any(k in msg for k in ["503", "service unavailable", "connection refused"]):
-        return "🔌 External service temporarily unavailable. Please try again."
-    if any(k in msg for k in ["connectionerror", "connection error", "max retries"]):
-        return "🔌 Unable to connect to external service. Please try again."
-    return "❌ Unknown retrieval error. Please try again."
-
-
 # ── Main Pipeline Generator ───────────────────────────────────────────────────
 
-async def _run_pipeline(
+async def _pipeline_events(
     question: str,
     decompose: bool,
     session_id: str,
@@ -81,13 +66,6 @@ async def _run_pipeline(
       → error (on failure)
     """
     settings = get_settings()
-    t0 = time.perf_counter()
-
-    # Collected for audit logging
-    final_answer = ""
-    final_model = ""
-    final_sources: list[dict] = []
-    final_sub_queries: list[str] | None = None
 
     # ── Step 0 (optional): Query Decomposition ─────────────────────────────
     queries = [question]  # default: single query
@@ -100,13 +78,12 @@ async def _run_pipeline(
         try:
             sub_queries = await asyncio.to_thread(decompose_query, question)
             queries = sub_queries
-            final_sub_queries = sub_queries
             yield _sse("decomposition", {
                 "original": question,
                 "sub_queries": sub_queries,
             })
         except Exception as e:
-            logger.warning(f"Decomposition failed, using original question: {e}")
+            logger.warning("Decomposition failed error_type=%s", type(e).__name__)
             queries = [question]
 
     # ── Step 1: Dense retrieval (includes HF embedding + Qdrant search) ──────
@@ -126,8 +103,8 @@ async def _run_pipeline(
             )
             all_dense.extend(dense)
     except Exception as e:
-        logger.error(f"Dense retrieval failed: {e}")
-        yield _sse("error", {"message": _classify_error(e), "detail": str(e)})
+        logger.error("Dense retrieval failed error_type=%s", type(e).__name__)
+        yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
         return
 
     # ── Step 2: Sparse retrieval (SQLite FTS5 BM25 — fast, non-fatal) ────────
@@ -147,7 +124,7 @@ async def _run_pipeline(
             )
             all_sparse.extend(sparse)
     except Exception as e:
-        logger.warning(f"Sparse retrieval failed (non-fatal, dense-only fallback): {e}")
+        logger.warning("Sparse retrieval failed error_type=%s", type(e).__name__)
 
     # ── Deduplicate by chunk_id (keep highest score) ─────────────────────────
     if decompose and len(queries) > 1:
@@ -176,45 +153,92 @@ async def _run_pipeline(
             all_dense,
             all_sparse,
         )
-        final_sources = sources
     except Exception as e:
-        logger.error(f"Rerank failed: {e}")
-        yield _sse("error", {"message": _classify_error(e), "detail": str(e)})
+        logger.error("Rerank failed error_type=%s", type(e).__name__)
+        yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
         return
 
     # ── Step 4: LLM Generation (async SSE stream) ─────────────────────────────
-    async for chunk in stream_answer(question, sources, message_id=message_id):
-        # Capture final answer and model from done event
-        if chunk.startswith("event: done"):
-            try:
-                data_line = [ln for ln in chunk.split("\n") if ln.startswith("data: ")]
-                if data_line:
-                    done_data = json.loads(data_line[0][6:])
-                    final_answer = done_data.get("full_answer", "")
-                    final_model = done_data.get("model", "")
-            except Exception:
-                pass
-        yield chunk
+    async with aclosing(stream_answer(question, sources, message_id=message_id)) as stream:
+        async for chunk in stream:
+            yield chunk
 
-    # ── Step 5: Fire-and-forget async audit log ───────────────────────────────
-    latency_ms = int((time.perf_counter() - t0) * 1000)
-    if final_answer:
-        try:
-            from services.audit_logger import log_chat_message
-            asyncio.create_task(log_chat_message(
-                session_id=session_id,
-                user_id=user_id,
-                message_id=message_id,
-                question=question,
-                answer=final_answer,
-                model_used=final_model or None,
-                latency_ms=latency_ms,
-                decompose_enabled=decompose,
-                sub_queries=final_sub_queries,
-                sources=final_sources,
-            ))
-        except Exception as e:
-            logger.warning(f"Failed to schedule audit log task (non-fatal): {e}")
+
+
+async def _record_failure(message_id: str, status: str, code: str, started: float) -> None:
+    # Starlette disconnects cancel an AnyIO scope; shield only bounded DB cleanup.
+    with anyio.CancelScope(shield=True):
+        with anyio.move_on_after(5):
+            try:
+                await fail_request(
+                    message_id=message_id, status=status, error_code=code,
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
+            except Exception as exc:
+                logger.error("Request state write failed error_type=%s", type(exc).__name__)
+
+
+async def _run_pipeline(
+    question: str, decompose: bool, session_id: str, user_id: str, message_id: str,
+    request_id: str | None = None, release_id: str | None = None,
+):
+    started = time.perf_counter()
+    sources, sub_queries = [], None
+    events = _pipeline_events(question, decompose, session_id, user_id, message_id)
+    terminal = False
+    try:
+        async with asyncio.timeout(get_settings().request_deadline_seconds):
+            yield _sse("meta", {
+                "request_id": request_id, "message_id": message_id,
+                "session_id": session_id, "release_id": release_id,
+            })
+            async for frame in events:
+                kind = frame.split("\n", 1)[0].removeprefix("event: ")
+                payload = json.loads(next(line[6:] for line in frame.splitlines() if line.startswith("data: ")))
+                if kind == "sources":
+                    sources = payload["sources"]
+                elif kind == "decomposition":
+                    sub_queries = payload["sub_queries"]
+                elif kind == "done":
+                    await complete_request(
+                        message_id=message_id, answer=payload["full_answer"],
+                        model=payload.get("model"), latency_ms=int((time.perf_counter() - started) * 1000),
+                        sources=sources, sub_queries=sub_queries,
+                    )
+                    terminal = True
+                    yield _sse("done", {
+                        **payload, "message_id": message_id,
+                        "request_id": request_id, "release_id": release_id,
+                    })
+                    return
+                elif kind == "error":
+                    code = payload.get("code", "PIPELINE_UNAVAILABLE")
+                    await fail_request(
+                        message_id=message_id, error_code=code,
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                    )
+                    terminal = True
+                    yield _sse("error", {"code": code, "message": "The answer could not be completed."})
+                    return
+                yield frame
+            raise RuntimeError("Pipeline ended without a terminal event")
+    except (asyncio.CancelledError, GeneratorExit):
+        if not terminal:
+            await _record_failure(message_id, "cancelled", "CLIENT_DISCONNECTED", started)
+        raise
+    except TimeoutError:
+        await _record_failure(message_id, "failed", "DEADLINE_EXCEEDED", started)
+        yield _sse("error", {"code": "DEADLINE_EXCEEDED", "message": "The request timed out."})
+    except Exception as exc:
+        code = "STORAGE_UNAVAILABLE" if isinstance(exc, HTTPException) and exc.status_code == 503 else "PIPELINE_UNAVAILABLE"
+        logger.error("Request failed error_type=%s", type(exc).__name__)
+        await _record_failure(message_id, "failed", code, started)
+        yield _sse("error", {"code": code, "message": "The answer could not be saved or completed."})
+    finally:
+        # Closing a suspended provider iterator must run its network cleanup.
+        with anyio.CancelScope(shield=True):
+            with anyio.move_on_after(5):
+                await events.aclose()
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -226,7 +250,7 @@ class AskRequest(BaseModel):
 
 
 @router.post("/api/ask")
-async def ask(request: AskRequest, guest_id: Annotated[str, Depends(get_guest_id)],
+async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[str, Depends(get_guest_id)],
               _ready: Annotated[None, Depends(require_ready)]):
     """
     Main RAG endpoint — streams SSE events.
@@ -237,30 +261,38 @@ async def ask(request: AskRequest, guest_id: Annotated[str, Depends(get_guest_id
       sources:  {sources: [...]}
       token:    {token: str, model: str}  × N
       done:     {full_answer: str, model: str, message_id: str}
-      error:    {message: str, detail: str}   — on any failure
+      error:    {code: str, message: str}   — on any failure
     """
     question = request.question.strip()
-    if not question:
-        async def _empty():
-            yield _sse("error", {"message": "Question cannot be empty.", "detail": ""})
-        return StreamingResponse(_empty(), media_type="text/event-stream")
-
     # Generate session and user IDs if not provided by frontend
     session_id = str(request.session_id or uuid.uuid4())
     user_id = guest_id
     await authorize_session(session_id=session_id, user_id=user_id)
     message_id = str(uuid.uuid4())  # unique ID for this Q&A pair
 
-    logger.info("Request received message_id=%s decompose=%s", message_id, request.decompose)
+    request_id = str(uuid.uuid4())
+    release_id = getattr(http_request.app.state, "release_id", None)
+    await begin_request(
+        session_id=session_id, user_id=user_id, message_id=message_id,
+        request_id=request_id, question=question, decompose=request.decompose,
+        release_id=release_id,
+    )
+    logger.info("Request received request_id=%s message_id=%s", request_id, message_id)
 
-    return StreamingResponse(
+    started = time.perf_counter()
+
+    async def finalize():
+        await _record_failure(message_id, "cancelled", "CLIENT_DISCONNECTED", started)
+
+    return OwnedStreamingResponse(
         _run_pipeline(
             question,
             decompose=request.decompose,
             session_id=session_id,
             user_id=user_id,
-            message_id=message_id,
+            message_id=message_id, request_id=request_id, release_id=release_id,
         ),
+        finalize=finalize,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

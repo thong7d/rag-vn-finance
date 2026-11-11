@@ -61,7 +61,7 @@ async def check_db() -> None:
     if engine is None:
         raise RuntimeError("Storage is not initialized")
     async with engine.connect() as connection:
-        await connection.execute(text("SELECT owner_verified FROM chat_sessions LIMIT 0"))
+        await connection.execute(text("SELECT request_id, status FROM chat_messages LIMIT 0"))
 
 
 async def dispose_db():

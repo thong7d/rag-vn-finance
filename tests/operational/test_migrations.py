@@ -46,7 +46,7 @@ def test_fresh_and_legacy_upgrade_preserves_unverified_ownership(monkeypatch, se
             with engine.connect() as connection:
                 if seed_legacy:
                     assert connection.scalar(text("SELECT owner_verified FROM chat_sessions")) is False
-                assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "002_verified_session_owners"
+                assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "003_request_lifecycle"
             command.check(cfg)
             # A second upgrade is idempotent and does not relabel legacy history.
             command.upgrade(cfg, "head")

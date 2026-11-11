@@ -165,7 +165,6 @@ async def save_feedback(
     if not db_engine.is_db_enabled():
         raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "Feedback storage unavailable."})
     from db.models import UserFeedback
-    from sqlalchemy import select
 
     try:
         async with db_engine.AsyncSessionLocal() as session:
@@ -173,15 +172,21 @@ async def save_feedback(
             if message is None:
                 raise HTTPException(404, detail={"code": "MESSAGE_NOT_FOUND", "message": "Message not found."})
             await _owned_session(session, message.session_id, user_id)
-            row = (await session.execute(select(UserFeedback).where(
-                UserFeedback.message_id == message_id, UserFeedback.user_id == user_id,
-            ))).scalar_one_or_none()
-            if row:
-                row.vote = vote
-                if comment is not None:
-                    row.comment = comment
+            if message.status != "succeeded":
+                raise HTTPException(409, detail={"code": "MESSAGE_INCOMPLETE", "message": "The answer is incomplete."})
+            if session.bind.dialect.name == "postgresql":
+                from sqlalchemy.dialects.postgresql import insert
             else:
-                session.add(UserFeedback(message_id=message_id, user_id=user_id, vote=vote, comment=comment))
+                from sqlalchemy.dialects.sqlite import insert
+            values = {"vote": vote}
+            if comment is not None:
+                values["comment"] = comment
+            await session.execute(insert(UserFeedback).values(
+                id=str(uuid.uuid4()), message_id=message_id, user_id=user_id,
+                vote=vote, comment=comment,
+            ).on_conflict_do_update(
+                index_elements=["message_id", "user_id"], set_=values,
+            ))
             await session.commit()
         return {"status": "ok", "message": "Feedback recorded"}
     except HTTPException:
@@ -238,6 +243,7 @@ async def get_session_messages(session_id: str, user_id: str) -> list[dict]:
             return [{
                 "message_id": m.id, "session_id": m.session_id, "question": m.question,
                 "answer": m.answer, "model_used": m.model_used, "latency_ms": m.latency_ms,
+                "status": m.status, "error_code": m.error_code, "request_id": m.request_id, "release_id": m.release_id,
                 "decompose_enabled": m.decompose_enabled, "sub_queries": m.sub_queries,
                 "source_count": m.source_count,
                 "created_at": m.created_at.isoformat() if m.created_at else None,

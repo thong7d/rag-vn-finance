@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
+    request_deadline_seconds: float = Field(60, gt=0, le=60)
     startup_timeout_seconds: float = Field(120, gt=0, le=300)
     session_secret: str = ""
     admin_api_key: str = ""

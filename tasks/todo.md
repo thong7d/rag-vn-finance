@@ -27,7 +27,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - [ ] E5: Serving-release baseline and dense/sparse/hybrid/rerank/decomposition ablations with complete run provenance.
 
 ## Week 4: storage and observability
-- [ ] O1: Persist pending/success/failure/cancel before terminal events; feedback uniqueness; DB/FK/concurrency/recovery and migration tests.
+- [x] O1: Persist pending/success/failure/cancel before terminal events; feedback uniqueness; DB/FK/concurrency/recovery and migration tests.
 - [ ] O2: Thirty-day retention, pagination, least privilege, runtime/migration URL separation and pool cleanup; protect legacy history.
 - [ ] O3: Correlated JSON logs and OTel spans; RED/TTFT/token/cost/fallback/degraded metrics for all outcomes without content/secret leaks.
 - [ ] O4: Compose Prometheus/Grafana/traces and alerts; verify incident trace and failure alerts.
@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- O1 evidence: independent RED 7/7 failed; GREEN 7 HTTP/ASGI lifecycle cases prove commit visibility with independent readers and injected commit faults. Six real state/FK/concurrency/recovery cases passed on PostgreSQL; both migration paths plus schema-drift checks passed; 3 Chrome cases passed after durable storage changes. SQLite fixture now uses independent file connections for concurrency.
 - S5 evidence: independent RED 14/14 failed; GREEN backend 79 passed. Initializing/failed/ready HTTP state table, authenticated ask admission, initialization failure and cancellation-before-resource-close verified. Legacy Qdrant hydration remains D4.
 - S2 evidence: 17 frontend tests and production build passed; Chrome 3 E2E cases passed (fallback, history continuation, abort/isolation). Screenshots/logs in .artifacts/browser/26515ab74f3649e585a98ac67a19193b (local ignored artifacts).
 - S3 evidence: 32 HTTP security tests (including four expired-cookie requests), 25 actual ORM ownership tests on SQLite and PostgreSQL; fresh and legacy migration paths plus Alembic schema-drift check passed on isolated PostgreSQL.
