@@ -11,7 +11,9 @@ Fallback order:
 Each layer streams tokens as SSE events to the client.
 """
 
+import asyncio
 import json
+import uuid
 import time
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -125,22 +127,20 @@ async def stream_answer(
     # Filter out layers with empty API keys
     layers = [layer for layer in candidate_layers if layer.get("api_key")]
 
-    full_answer = ""
-    last_error = ""
     previous_layer = None
 
     for layer in layers:
         if previous_layer:
             rag_fallback_total.labels(from_model=previous_layer, to_model=layer["name"]).inc()
-
         previous_layer = layer["name"]
-
+        attempt_id = str(uuid.uuid4())
+        yield _sse("generation_start", {"attempt_id": attempt_id, "model": layer["name"]})
+        client = None
+        stream = None
         try:
-            logger.info(f"Trying {layer['name']} ({layer['model']})...")
+            logger.info("Trying provider model=%s", layer["name"])
             client = AsyncOpenAI(base_url=layer["base_url"], api_key=layer["api_key"])
-
             t0 = time.perf_counter()
-
             stream = await client.chat.completions.create(
                 model=layer["model"],
                 messages=[
@@ -151,34 +151,38 @@ async def stream_answer(
                 max_tokens=settings.generation_max_tokens,
                 stream=True,
             )
-
             full_answer = ""
             async for chunk in stream:
                 delta = chunk.choices[0].delta.content if chunk.choices else None
                 if delta:
                     full_answer += delta
-                    yield _sse("token", {"token": delta, "model": layer["name"]})
-
+                    yield _sse("token", {
+                        "token": delta, "model": layer["name"], "attempt_id": attempt_id,
+                    })
             if full_answer.strip():
                 rag_generation_latency_seconds.labels(model=layer["name"]).observe(time.perf_counter() - t0)
                 yield _sse("done", {
                     "full_answer": full_answer,
                     "model": layer["name"],
                     "message_id": message_id,
+                    "attempt_id": attempt_id,
                 })
-                logger.info(f"{layer['name']} succeeded — {len(full_answer)} chars")
                 return
+            logger.warning("Provider returned an empty answer model=%s", layer["name"])
+        except Exception as exc:
+            # Cancellation/GeneratorExit propagate; neither may trigger fallback.
+            logger.warning("Provider failed model=%s error_type=%s", layer["name"], type(exc).__name__)
+            await asyncio.sleep(1.5)
+        finally:
+            # The generator owns both resources, including on consumer disconnect.
+            try:
+                if stream is not None:
+                    await stream.close()
+            finally:
+                if client is not None:
+                    await client.close()
 
-            logger.warning(f"{layer['name']} returned empty response, trying next layer...")
-
-        except Exception as e:
-            last_error = str(e)
-            logger.warning(f"{layer['name']} failed: {e}")
-            # Brief pause before trying next layer
-            await __import__("asyncio").sleep(1.5)
-
-    # All layers exhausted
     yield _sse("error", {
-        "message": "Tất cả mô hình sinh câu trả lời đều không phản hồi. Vui lòng thử lại sau.",
-        "detail": last_error,
+        "code": "GENERATION_UNAVAILABLE",
+        "message": "All answer providers are unavailable. Please try again later.",
     })
