@@ -4,12 +4,28 @@ All values are loaded from environment variables (set in Render dashboard).
 """
 
 from functools import lru_cache
+from typing import Literal
+from pydantic import model_validator, Field
 from urllib.parse import urlparse, urlencode, parse_qs, urlunparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    environment: Literal["development", "test", "production"] = "development"
+    session_secret: str = ""
+    admin_api_key: str = ""
+    session_ttl_seconds: int = Field(30 * 24 * 3600, ge=60, le=30 * 24 * 3600)
+
+    @model_validator(mode="after")
+    def validate_security(self):
+        if self.environment == "production":
+            if len(self.session_secret) < 32:
+                raise ValueError("Production SESSION_SECRET must contain at least 32 characters")
+            if "*" in self.cors_origins:
+                raise ValueError("Production origins must be explicit")
+        return self
+
     # ── API Keys ─────────────────────────────────────────────────────────────
     openrouter_api_key: str = ""
     gemini_api_key: str = ""
@@ -41,12 +57,14 @@ class Settings(BaseSettings):
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     # Comma-separated list; set to your Vercel domain on production
-    allowed_origins: str = "*"
+    allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # ── Database (PostgreSQL / Neon Serverless) ───────────────────────────────
     database_url: str | None = None
+    database_migration_url: str | None = None
+    database_ssl: bool = True
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True)
 
     @property
     def async_database_url(self) -> str | None:

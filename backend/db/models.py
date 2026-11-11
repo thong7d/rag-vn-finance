@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any, List, Optional
 
-from sqlalchemy import String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func
+from sqlalchemy import String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -22,6 +22,7 @@ class ChatSession(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    owner_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false(), nullable=False)
     first_question: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

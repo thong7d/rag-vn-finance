@@ -38,7 +38,7 @@ def init_db() -> bool:
             max_overflow=10,
             # Neon requires SSL; sslmode=require is stripped from async URL
             # (asyncpg uses connect_args instead of URL params for SSL)
-            connect_args={"ssl": True},
+            connect_args={"ssl": settings.database_ssl},
         )
         AsyncSessionLocal = async_sessionmaker(
             bind=engine,

@@ -1,19 +1,12 @@
-"""
-admin.py — Observability & Admin metrics endpoint.
-"""
+"""Administrative aggregates require a server-side credential."""
+from fastapi import APIRouter, Depends
 
-from fastapi import APIRouter
-
+from core.security import require_admin
 from services.audit_logger import get_admin_metrics
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_admin)])
 
 
 @router.get("/admin/metrics")
 async def fetch_admin_metrics():
-    """
-    GET /api/admin/metrics
-    Fetch system-wide observability metrics, model usage breakdown, recent feedback & eval logs.
-    """
-    metrics = await get_admin_metrics()
-    return metrics
+    return await get_admin_metrics()

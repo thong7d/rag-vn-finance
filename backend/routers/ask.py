@@ -20,7 +20,10 @@ import json
 import time
 import uuid
 
-from fastapi import APIRouter
+from typing import Annotated
+from fastapi import APIRouter, Depends
+from pydantic import StringConstraints
+from core.security import get_guest_id
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -29,6 +32,7 @@ from core.logging import setup_logger
 from services import retrieval as retrieval_service
 from services.decomposer import decompose_query
 from services.generation import stream_answer
+from services.audit_logger import authorize_session
 
 logger = setup_logger("AskRouter")
 router = APIRouter()
@@ -215,14 +219,13 @@ async def _run_pipeline(
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 class AskRequest(BaseModel):
-    question: str
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
     decompose: bool = False
-    session_id: str = ""   # browser session UUID (from localStorage)
-    user_id: str = ""      # browser user UUID (from localStorage)
+    session_id: uuid.UUID | None = None
 
 
 @router.post("/api/ask")
-async def ask(request: AskRequest):
+async def ask(request: AskRequest, guest_id: Annotated[str, Depends(get_guest_id)]):
     """
     Main RAG endpoint — streams SSE events.
 
@@ -241,11 +244,12 @@ async def ask(request: AskRequest):
         return StreamingResponse(_empty(), media_type="text/event-stream")
 
     # Generate session and user IDs if not provided by frontend
-    session_id = request.session_id.strip() or str(uuid.uuid4())
-    user_id = request.user_id.strip() or f"anon_{str(uuid.uuid4())[:8]}"
+    session_id = str(request.session_id or uuid.uuid4())
+    user_id = guest_id
+    await authorize_session(session_id=session_id, user_id=user_id)
     message_id = str(uuid.uuid4())  # unique ID for this Q&A pair
 
-    logger.info(f"Question: {question[:80]}... | decompose={request.decompose} | session={session_id[:8]}...")
+    logger.info("Request received message_id=%s decompose=%s", message_id, request.decompose)
 
     return StreamingResponse(
         _run_pipeline(

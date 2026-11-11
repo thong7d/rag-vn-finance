@@ -11,12 +11,14 @@ The backend is then ready to serve POST /api/ask with SSE streaming.
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from core.config import get_settings
 from core.logging import setup_logger
+from core.security import require_admin
+from routers.identity import router as identity_router
 from db.engine import init_db, dispose_db
 from routers.ask import router as ask_router
 from routers.feedback import router as feedback_router
@@ -101,18 +103,19 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
+        allow_origins=get_settings().cors_origins,
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
+    app.include_router(identity_router, prefix="/api")
     app.include_router(ask_router)
     app.include_router(feedback_router, prefix="/api")
     app.include_router(sessions_router, prefix="/api")
     app.include_router(admin_router, prefix="/api")
 
-    Instrumentator().instrument(app).expose(app, endpoint="/metrics")
+    Instrumentator().instrument(app).expose(app, endpoint="/metrics", dependencies=[Depends(require_admin)])
 
     @app.api_route("/", methods=["GET", "HEAD"])
     def root_health_check():
