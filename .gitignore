@@ -92,3 +92,5 @@ hf_space/
 
 .venv-platform/
 *recovery-codes*.txt
+.local/
+.artifacts/
