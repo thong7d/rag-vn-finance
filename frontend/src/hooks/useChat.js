@@ -1,15 +1,27 @@
 import { useState, useReducer, useCallback, useRef, useEffect } from "react";
-import { streamAsk, getUserId, getSessionId, newSession, persistSession } from "../services/api";
+import { streamAsk, ensureIdentity, getSessionId, newSession, persistSession } from "../services/api";
 import { chatReducer, initialChatState } from "./chatState";
 
 export function useChat() {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const [sessionId, setSessionId] = useState(() => getSessionId() || newSession());
-  const [userId] = useState(() => getUserId());
+  const [userId, setUserId] = useState(null);
   const [etaRemaining, setEtaRemaining] = useState(0);
   const requestRef = useRef(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => {
+    let active = true;
+    ensureIdentity().then((identity) => {
+      if (active) {
+        setUserId(identity.user_id);
+        setSessionId(getSessionId() || newSession());
+      }
+    }).catch(() => {
+      if (active) dispatch({ type: "failure", error: "Could not initialize a session. Please try again." });
+    });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     const eta = state.progressStep?.eta_s || 0;
     const deadline = Date.now() + eta * 1000;
@@ -44,7 +56,11 @@ export function useChat() {
     requestRef.current = controller;
     dispatch({ type: "start" });
     try {
-      for await (const event of streamAsk(question, decompose, sessionId, userId, { signal: controller.signal })) {
+      const identity = await ensureIdentity();
+      if (controller.signal.aborted) return;
+      setUserId(identity.user_id);
+      const activeSessionId = getSessionId() || newSession();
+      for await (const event of streamAsk(question, decompose, activeSessionId, { signal: controller.signal })) {
         if (requestRef.current !== controller) return;
         dispatch({ type: "event", event });
       }
@@ -55,7 +71,7 @@ export function useChat() {
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
     }
-  }, [sessionId, userId]);
+  }, []);
 
   return { ...state, etaRemaining, sessionId, userId, submit, reset, selectSession, startNewSession };
 }

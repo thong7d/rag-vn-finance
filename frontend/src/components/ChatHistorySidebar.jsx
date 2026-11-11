@@ -29,7 +29,7 @@ export default function ChatHistorySidebar({
     async function loadSessions() {
       setLoading(true);
       try {
-        const res = await fetchSessions(userId);
+        const res = await fetchSessions();
         if (active) setSessions(res.sessions || []);
       } catch {
         if (active) setSessions([]);
