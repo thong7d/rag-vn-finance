@@ -40,6 +40,19 @@ Clients accept LF, CRLF or CR framing and fragmented UTF-8; malformed JSON or ov
 A session switch or new chat aborts the current request and discards responses from older requests.
 Successful durable completion before done is tracked separately under O1 in tasks/todo.md.
 
+## Process health
+
+GET/HEAD /livez reports process liveness. GET/HEAD /readyz and /api/health return 503
+during initializing, failed or stopping; only completed initialization returns 200/ready.
+Authenticated asks are rejected with 503/NOT_READY before provider work until ready.
+The tracked startup task has a bounded startup timeout, is cancelled and awaited on shutdown,
+then retrieval clients and the database pool are closed. Production requires persistent storage.
+Dependency errors exposed to callers contain no upstream exception text.
+
+Lifecycle follows [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/);
+startup cancellation follows [asyncio task cancellation](https://docs.python.org/3.11/library/asyncio-task.html#task-cancellation).
+Request deadline and durable terminal states are separate S4/O1 acceptance items.
+
 ## Development verification
 
 Use Python 3.11.17 and uv.lock; keep the isolated local virtualenv outside version control.

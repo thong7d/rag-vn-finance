@@ -49,13 +49,21 @@ def init_retrieval(chunk_meta: dict[str, dict]):
     settings = get_settings()
 
     logger.info(f"Connecting to Qdrant Cloud: {settings.qdrant_url}")
-    _qdrant_client = QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key)
+    _qdrant_client = QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key or None,
+                                  timeout=10, check_compatibility=False)
     _embedding_model = OpenRouterEmbeddingAPI()
     _chunk_meta = chunk_meta
 
-    collection_name = f"vn_finance_{settings.chunk_strategy}"
-    info = _qdrant_client.get_collection(collection_name)
-    logger.info(f"Qdrant collection '{collection_name}': {info.points_count} points")
+def close_retrieval() -> None:
+    global _qdrant_client, _embedding_model, _chunk_meta
+    client, embedding = _qdrant_client, _embedding_model
+    _qdrant_client, _embedding_model, _chunk_meta = None, None, {}
+    try:
+        if client is not None:
+            client.close()
+    finally:
+        if embedding is not None:
+            embedding.close()
 
 
 def _dense_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:

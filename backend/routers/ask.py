@@ -24,6 +24,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import StringConstraints
 from core.security import get_guest_id
+from core.readiness import require_ready
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -225,7 +226,8 @@ class AskRequest(BaseModel):
 
 
 @router.post("/api/ask")
-async def ask(request: AskRequest, guest_id: Annotated[str, Depends(get_guest_id)]):
+async def ask(request: AskRequest, guest_id: Annotated[str, Depends(get_guest_id)],
+              _ready: Annotated[None, Depends(require_ready)]):
     """
     Main RAG endpoint — streams SSE events.
 
@@ -265,9 +267,3 @@ async def ask(request: AskRequest, guest_id: Annotated[str, Depends(get_guest_id
             "X-Accel-Buffering": "no",   # disable Nginx buffering on Render
         },
     )
-
-
-@router.get("/api/health")
-async def health():
-    """Liveness check — used by Render health checks and frontend status bar."""
-    return {"status": "ok", "service": "rag-vn-finance-backend"}

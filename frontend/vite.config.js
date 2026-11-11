@@ -8,6 +8,10 @@ export default defineConfig({
     port: 5173,
     // Proxy /api to backend during local dev (avoids CORS during development)
     proxy: {
+      "/readyz": {
+        target: process.env.BACKEND_PROXY_TARGET || "http://localhost:8000",
+        changeOrigin: true,
+      },
       "/api": {
         target: process.env.BACKEND_PROXY_TARGET || "http://localhost:8000",
         changeOrigin: true,

@@ -55,6 +55,15 @@ def init_db() -> bool:
         return False
 
 
+async def check_db() -> None:
+    """Probe connectivity and the ownership schema before admitting inference."""
+    from sqlalchemy import text
+    if engine is None:
+        raise RuntimeError("Storage is not initialized")
+    async with engine.connect() as connection:
+        await connection.execute(text("SELECT owner_verified FROM chat_sessions LIMIT 0"))
+
+
 async def dispose_db():
     """Dispose connection pool on app shutdown."""
     global engine, AsyncSessionLocal

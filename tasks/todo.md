@@ -11,7 +11,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - [x] S2: AbortController and request isolation; active-session switch and per-message feedback state; browser verification.
 - [x] S3: Guest bootstrap/cookie/origin/admin security and resource ownership; two-guest/forged/expired/legacy-ID abuse tests.
 - [ ] S4: Input limits, guest/IP/persistent daily-token quotas, max concurrency four and deadline 60s; overload and cleanup tests.
-- [ ] S5: Liveness/readiness and tracked startup/shutdown tasks; verify initialization/failure/cleanup behavior.
+- [x] S5: Liveness/readiness and tracked startup/shutdown tasks; verify initialization/failure/cleanup behavior.
 
 ## Week 2: immutable releases
 - [ ] D1: ReleaseManifest and canonical hashes; model/input/config-aware checkpoint/cache; dimension/finiteness validation.
@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- S5 evidence: independent RED 14/14 failed; GREEN backend 79 passed. Initializing/failed/ready HTTP state table, authenticated ask admission, initialization failure and cancellation-before-resource-close verified. Legacy Qdrant hydration remains D4.
 - S2 evidence: 17 frontend tests and production build passed; Chrome 3 E2E cases passed (fallback, history continuation, abort/isolation). Screenshots/logs in .artifacts/browser/26515ab74f3649e585a98ac67a19193b (local ignored artifacts).
 - S3 evidence: 32 HTTP security tests (including four expired-cookie requests), 25 actual ORM ownership tests on SQLite and PostgreSQL; fresh and legacy migration paths plus Alembic schema-drift check passed on isolated PostgreSQL.
 - S1 evidence: generation RED 6 failed/2 passed; GREEN 8 passed; frontend 13 passed. SDK close contracts inspected. Frontend lint clean and production build passed. Browser/session race checks remain S2.

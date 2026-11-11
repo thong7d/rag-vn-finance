@@ -42,6 +42,11 @@ class OpenRouterEmbeddingAPI:
             logger.info(f"Connected to Gradio Space: {self.space_id}")
         return self._client
 
+    def close(self) -> None:
+        client, self._client = self._client, None
+        if client is not None:
+            client.close()
+
     def encode(self, texts: list[str] | str, **_kwargs) -> np.ndarray:
         if isinstance(texts, str):
             texts = [texts]
