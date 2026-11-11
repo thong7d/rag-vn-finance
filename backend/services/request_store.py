@@ -23,6 +23,9 @@ async def begin_request(
         raise _storage_unavailable()
     try:
         async with db_engine.AsyncSessionLocal() as session:
+            from core.budgets import request_token_reservation, reserve_tokens
+            reservation = request_token_reservation(decompose=decompose)
+            await reserve_tokens(session, guest=user_id, amount=reservation)
             # The insert is race-safe for simultaneous first messages in a session.
             dialect = session.bind.dialect.name
             if dialect == "postgresql":
@@ -40,6 +43,7 @@ async def begin_request(
             session.add(ChatMessage(
                 id=message_id, session_id=session_id, question=question, answer="",
                 request_id=request_id, release_id=release_id, status="pending",
+                reserved_tokens=reservation,
                 decompose_enabled=decompose, source_count=0,
             ))
             await session.commit()

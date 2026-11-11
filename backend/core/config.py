@@ -13,6 +13,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
+    max_concurrent_inferences: int = Field(4, ge=1, le=4)
+    guest_requests_per_minute: int = Field(8, ge=1, le=1000)
+    ip_requests_per_minute: int = Field(20, ge=1, le=1000)
+    daily_token_budget: int = Field(5_000_000, ge=1, le=10_000_000_000)
+    guest_daily_token_budget: int = Field(1_000_000, ge=1, le=10_000_000_000)
+    max_input_bytes: int = Field(24_000, ge=20_000, le=48_000)
+    embedding_timeout_seconds: float = Field(15, gt=0, le=20)
+    provider_timeout_seconds: float = Field(8, gt=0, le=15)
     request_deadline_seconds: float = Field(60, gt=0, le=60)
     startup_timeout_seconds: float = Field(120, gt=0, le=300)
     session_secret: str = ""
@@ -51,11 +59,11 @@ class Settings(BaseSettings):
     rrf_k: int = 60
 
     # ── Generation ───────────────────────────────────────────────────────────
-    generation_max_tokens: int = 1024
+    generation_max_tokens: int = Field(1024, ge=1, le=2048)
     generation_temperature: float = 0.2
 
     # ── Query Decomposition ──────────────────────────────────────────────────
-    decompose_max_subqueries: int = 3
+    decompose_max_subqueries: int = Field(3, ge=1, le=3)
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     # Comma-separated list; set to your Vercel domain on production

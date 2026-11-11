@@ -96,53 +96,31 @@ def _extract_json_array(raw: str) -> str:
 
 
 def decompose_query(question: str) -> list[str]:
-    """
-    Decompose a complex question into sub-queries using Gemma 4 31B.
-
-    Returns a list of 1-3 sub-query strings.
-    Falls back to [question] on any failure.
-    """
+    """One bounded provider call; invalid output degrades to the original query."""
     settings = get_settings()
-    max_sub = settings.decompose_max_subqueries
-
+    client = None
     try:
-        api_key = settings.gemini_api_key_2 if settings.gemini_api_key_2 else settings.gemini_api_key
         client = OpenAI(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-            api_key=api_key,
+            api_key=settings.gemini_api_key_2 or settings.gemini_api_key,
+            timeout=settings.provider_timeout_seconds, max_retries=0,
         )
-
-        # Merge system prompt into user message: Gemma 4 follows user role more reliably
-        # than a separate system role when using the Google AI Studio OpenAI-compat endpoint.
-        merged_content = f"{DECOMPOSE_SYSTEM_PROMPT}\n\nInput: \"{question}\"\nOutput:"
-
         response = client.chat.completions.create(
             model="gemma-4-31b-it",
-            messages=[
-                {"role": "user", "content": merged_content},
-            ],
-            temperature=0.4,   # Slightly creative to encourage decomposition decisions
-            max_tokens=1024,   # Increased from 512 — prevents truncated JSON arrays in reasoning models
+            messages=[{"role": "user", "content": f'{DECOMPOSE_SYSTEM_PROMPT}\n\nInput: "{question}"\nOutput:'}],
+            temperature=0.4, max_tokens=1024,
         )
-
-        raw = response.choices[0].message.content.strip()
-        logger.debug(f"Decomposer raw output: {raw[:200]}")
-
-        sub_queries = json.loads(_extract_json_array(raw))
-
-        if not isinstance(sub_queries, list) or len(sub_queries) == 0:
-            logger.warning(f"Decomposer returned invalid format, falling back to original: {raw}")
+        raw = response.choices[0].message.content
+        queries = json.loads(_extract_json_array(raw or ""))
+        if not isinstance(queries, list):
             return [question]
-
-        # Cap to max sub-queries
-        sub_queries = [str(q).strip() for q in sub_queries[:max_sub] if str(q).strip()]
-
-        if not sub_queries:
-            return [question]
-
-        logger.info(f"Decomposed into {len(sub_queries)} sub-queries: {sub_queries}")
-        return sub_queries
-
-    except Exception as e:
-        logger.warning(f"Decomposition failed ({e}), falling back to original question")
+        queries = [item.strip()[:1000] for item in queries[:settings.decompose_max_subqueries]
+                   if isinstance(item, str) and item.strip()]
+        logger.info("Decomposition complete sub_query_count=%s", len(queries))
+        return queries or [question]
+    except Exception as exc:
+        logger.warning("Decomposition failed error_type=%s", type(exc).__name__)
         return [question]
+    finally:
+        if client is not None:
+            client.close()

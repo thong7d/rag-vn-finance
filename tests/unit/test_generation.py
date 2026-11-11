@@ -91,7 +91,7 @@ def configure_generation(monkeypatch):
         gemini_api_key_2=None,
         mistral_api_key="test-mistral-key",
         generation_temperature=0.0,
-        generation_max_tokens=64,
+        generation_max_tokens=64, max_input_bytes=24_000, provider_timeout_seconds=8,
     )
     monkeypatch.setattr(generation, "get_settings", lambda: settings)
 

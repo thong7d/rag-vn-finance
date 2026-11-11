@@ -28,6 +28,7 @@ from pydantic import StringConstraints
 from core.security import get_guest_id
 from core.readiness import require_ready
 from core.streaming import OwnedStreamingResponse
+from core.workers import WorkTracker
 from pydantic import BaseModel
 
 from core.config import get_settings
@@ -56,6 +57,7 @@ async def _pipeline_events(
     session_id: str,
     user_id: str,
     message_id: str,
+    tracker: WorkTracker,
 ):
     """
     Full async RAG pipeline as an SSE generator.
@@ -76,7 +78,7 @@ async def _pipeline_events(
             "eta_s": 3,
         })
         try:
-            sub_queries = await asyncio.to_thread(decompose_query, question)
+            sub_queries = await tracker.call(decompose_query, question)
             queries = sub_queries
             yield _sse("decomposition", {
                 "original": question,
@@ -96,7 +98,7 @@ async def _pipeline_events(
     all_dense = []
     try:
         for q in queries:
-            dense = await asyncio.to_thread(
+            dense = await tracker.call(
                 retrieval_service.dense_retrieve,
                 q,
                 settings.top_k_hybrid,
@@ -117,7 +119,7 @@ async def _pipeline_events(
     all_sparse = []
     try:
         for q in queries:
-            sparse = await asyncio.to_thread(
+            sparse = await tracker.call(
                 retrieval_service.sparse_retrieve,
                 q,
                 settings.top_k_hybrid,
@@ -147,7 +149,7 @@ async def _pipeline_events(
         "eta_s": 3,
     })
     try:
-        sources = await asyncio.to_thread(
+        sources = await tracker.call(
             retrieval_service.fuse_and_rerank,
             question,  # rerank against original question for relevance
             all_dense,
@@ -180,11 +182,12 @@ async def _record_failure(message_id: str, status: str, code: str, started: floa
 
 async def _run_pipeline(
     question: str, decompose: bool, session_id: str, user_id: str, message_id: str,
-    request_id: str | None = None, release_id: str | None = None,
+    request_id: str | None = None, release_id: str | None = None, tracker: WorkTracker | None = None,
 ):
+    tracker = tracker or WorkTracker()
     started = time.perf_counter()
     sources, sub_queries = [], None
-    events = _pipeline_events(question, decompose, session_id, user_id, message_id)
+    events = _pipeline_events(question, decompose, session_id, user_id, message_id, tracker)
     terminal = False
     try:
         async with asyncio.timeout(get_settings().request_deadline_seconds):
@@ -267,22 +270,44 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
     # Generate session and user IDs if not provided by frontend
     session_id = str(request.session_id or uuid.uuid4())
     user_id = guest_id
-    await authorize_session(session_id=session_id, user_id=user_id)
     message_id = str(uuid.uuid4())  # unique ID for this Q&A pair
 
     request_id = str(uuid.uuid4())
     release_id = getattr(http_request.app.state, "release_id", None)
-    await begin_request(
-        session_id=session_id, user_id=user_id, message_id=message_id,
-        request_id=request_id, question=question, decompose=request.decompose,
-        release_id=release_id,
-    )
+    client_ip = http_request.client.host if http_request.client else "unknown"
+    lease = await http_request.app.state.admission.acquire(user_id, client_ip)
+    try:
+        async with asyncio.timeout(5):
+            await authorize_session(session_id=session_id, user_id=user_id)
+            await begin_request(
+                session_id=session_id, user_id=user_id, message_id=message_id,
+                request_id=request_id, question=question, decompose=request.decompose,
+                release_id=release_id,
+            )
+    except TimeoutError:
+        await lease.release()
+        raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "Storage admission timed out."}) from None
+    except BaseException:
+        await lease.release()
+        raise
     logger.info("Request received request_id=%s message_id=%s", request_id, message_id)
 
     started = time.perf_counter()
+    tracker = WorkTracker()
 
     async def finalize():
-        await _record_failure(message_id, "cancelled", "CLIENT_DISCONNECTED", started)
+        try:
+            await _record_failure(message_id, "cancelled", "CLIENT_DISCONNECTED", started)
+        finally:
+            if tracker.pending:
+                async def drain():
+                    await tracker.wait()
+                    await lease.release()
+                task = asyncio.create_task(drain(), name="drain-" + request_id)
+                http_request.app.state.cleanup_tasks.add(task)
+                task.add_done_callback(http_request.app.state.cleanup_tasks.discard)
+            else:
+                await lease.release()
 
     return OwnedStreamingResponse(
         _run_pipeline(
@@ -290,7 +315,7 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
             decompose=request.decompose,
             session_id=session_id,
             user_id=user_id,
-            message_id=message_id, request_id=request_id, release_id=release_id,
+            message_id=message_id, request_id=request_id, release_id=release_id, tracker=tracker,
         ),
         finalize=finalize,
         media_type="text/event-stream",

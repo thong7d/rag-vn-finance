@@ -10,7 +10,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - [x] S1: Attempt-aware generation/SSE; test midstream/all-provider failure, CRLF, fragmented Unicode, invalid frames, cancellation and authoritative done.
 - [x] S2: AbortController and request isolation; active-session switch and per-message feedback state; browser verification.
 - [x] S3: Guest bootstrap/cookie/origin/admin security and resource ownership; two-guest/forged/expired/legacy-ID abuse tests.
-- [ ] S4: Input limits, guest/IP/persistent daily-token quotas, max concurrency four and deadline 60s; overload and cleanup tests.
+- [x] S4: Input limits, guest/IP/persistent daily-token quotas, max concurrency four and deadline 60s; overload and cleanup tests.
 - [x] S5: Liveness/readiness and tracked startup/shutdown tasks; verify initialization/failure/cleanup behavior.
 
 ## Week 2: immutable releases
@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- S4 evidence: independent admission RED 6 failed/5 passed; final backend 121 passed, PostgreSQL migration/budget/state 10 passed, Chrome 3 passed, frontend 17 passed/build clean. Tests cover four live streams, busy/guest/IP refusal before provider, atomic budgets and restart persistence, both deadline boundaries, body limits with/without Content-Length, and slots held while cancelled sync work actually drains. Token reservations are conservative accounting units, not measured provider usage/cost.
 - O1 evidence: independent RED 7/7 failed; GREEN 7 HTTP/ASGI lifecycle cases prove commit visibility with independent readers and injected commit faults. Six real state/FK/concurrency/recovery cases passed on PostgreSQL; both migration paths plus schema-drift checks passed; 3 Chrome cases passed after durable storage changes. SQLite fixture now uses independent file connections for concurrency.
 - S5 evidence: independent RED 14/14 failed; GREEN backend 79 passed. Initializing/failed/ready HTTP state table, authenticated ask admission, initialization failure and cancellation-before-resource-close verified. Legacy Qdrant hydration remains D4.
 - S2 evidence: 17 frontend tests and production build passed; Chrome 3 E2E cases passed (fallback, history continuation, abort/isolation). Screenshots/logs in .artifacts/browser/26515ab74f3649e585a98ac67a19193b (local ignored artifacts).

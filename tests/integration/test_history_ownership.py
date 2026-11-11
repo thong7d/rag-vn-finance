@@ -38,6 +38,9 @@ MISSING_MESSAGE = "fdbadeaf-9b23-4553-8ccc-dcd253af596e"
 
 @pytest_asyncio.fixture
 async def history_db(monkeypatch, tmp_path):
+    from core.config import Settings, get_settings
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    get_settings.cache_clear()
     database_url = os.environ.get("HISTORY_TEST_DATABASE_URL", "sqlite+aiosqlite:///" + (tmp_path / "ownership.sqlite").as_posix())
     postgres = database_url.startswith("postgresql")
     schema = "platform_ownership_" + uuid.uuid4().hex if postgres else None
@@ -104,6 +107,7 @@ async def history_db(monkeypatch, tmp_path):
             async with engine.begin() as connection:
                 await connection.execute(DropSchema(schema, cascade=True))
         await engine.dispose()
+        get_settings.cache_clear()
 
 
 @pytest.mark.asyncio

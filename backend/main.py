@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 from qdrant_client import AsyncQdrantClient
 
+from core.admission import AdmissionController
+from core.body_limit import BodyLimitMiddleware
 from core.config import get_settings
 from core.logging import setup_logger
 from core.security import require_admin
@@ -103,6 +105,13 @@ async def lifespan(app: FastAPI):
             task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        pending = getattr(app.state, "cleanup_tasks", set())
+        if pending:
+            _, unfinished = await asyncio.wait(tuple(pending), timeout=20)
+            for cleanup in unfinished:
+                cleanup.cancel()
+            if unfinished:
+                await asyncio.gather(*unfinished, return_exceptions=True)
         try:
             await close_retrieval()
         finally:
@@ -115,9 +124,16 @@ def create_app() -> FastAPI:
         description="Release-bound financial news retrieval with streamed answers.",
         version="1.0.0", lifespan=lifespan,
     )
+    settings = get_settings()
+    app.state.admission = AdmissionController(
+        max_concurrent=settings.max_concurrent_inferences,
+        guest_limit=settings.guest_requests_per_minute, ip_limit=settings.ip_requests_per_minute,
+    )
+    app.state.cleanup_tasks = set()
     app.state.ready = False
     app.state.startup_status = "initializing"
     app.state.startup_error = None
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(
         CORSMiddleware, allow_origins=get_settings().cors_origins,
         allow_credentials=True, allow_methods=["GET", "HEAD", "POST", "OPTIONS"],

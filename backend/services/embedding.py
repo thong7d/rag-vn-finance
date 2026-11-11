@@ -1,10 +1,8 @@
-"""
-embedding.py — Hugging Face Spaces Gradio API embedding service.
-Uses intfloat/multilingual-e5-large hosted on Gradio ZeroGPU Space (thong7d/e5-embedding-api).
-"""
-
+"""Bounded Gradio embedding jobs with explicit resource ownership."""
 import json
+import threading
 import time
+
 import numpy as np
 from gradio_client import Client
 
@@ -16,81 +14,50 @@ logger = setup_logger("EmbeddingService")
 
 
 class OpenRouterEmbeddingAPI:
-    """
-    Embedding API service using Hugging Face Spaces Gradio client.
-    Maintains class name 'OpenRouterEmbeddingAPI' for backwards compatibility with retrieval.py.
-    """
+    """Compatibility name for the multilingual-e5-large embedding gateway."""
 
     def __init__(self):
         settings = get_settings()
-        self.space_id = getattr(settings, "hf_embedding_space", "thong7d/e5-embedding-api")
-        self.hf_token = settings.hf_token if settings.hf_token else None
-        self._client: Client | None = None
+        self.space_id = settings.hf_embedding_space
+        self.hf_token = settings.hf_token or None
+        self.timeout = settings.embedding_timeout_seconds
+        self._client = None
+        self._client_lock = threading.Lock()
 
-    def _get_client(self) -> Client:
-        if self._client is None:
-            logger.info(f"Connecting to Gradio Space: {self.space_id}...")
-            if self.hf_token:
-                try:
-                    # gradio_client >= 1.0.0 uses 'token'
-                    self._client = Client(self.space_id, token=self.hf_token)
-                except TypeError:
-                    # legacy gradio_client (< 1.0.0) uses 'hf_token'
-                    self._client = Client(self.space_id, hf_token=self.hf_token)
-            else:
-                self._client = Client(self.space_id)
-            logger.info(f"Connected to Gradio Space: {self.space_id}")
-        return self._client
+    def _get_client(self):
+        with self._client_lock:
+            if self._client is None:
+                self._client = Client(
+                    self.space_id, token=self.hf_token, max_workers=4,
+                    httpx_kwargs={"timeout": 10}, verbose=False, analytics_enabled=False,
+                )
+            return self._client
 
-    def close(self) -> None:
-        client, self._client = self._client, None
+    def close(self):
+        with self._client_lock:
+            client, self._client = self._client, None
         if client is not None:
             client.close()
 
-    def encode(self, texts: list[str] | str, **_kwargs) -> np.ndarray:
+    def encode(self, texts, **_kwargs):
         if isinstance(texts, str):
             texts = [texts]
-
-        t0 = time.time()
+        started = time.perf_counter()
         client = self._get_client()
-
-        embeddings = []
+        vectors = []
         for text in texts:
-            # E5 requires "query: " prefix for retrieval queries
-            prefixed = text if (text.startswith("query: ") or text.startswith("passage: ")) else f"query: {text}"
-
+            prefixed = text if text.startswith(("query: ", "passage: ")) else "query: " + text
+            job = client.submit(text=prefixed, api_name="/encode")
             try:
-                raw_result = client.predict(
-                    text=prefixed,
-                    api_name="/encode",
-                )
-            except Exception as e:
-                logger.warning(f"Gradio Space predict error ({e}), reconnecting client...")
-                self._client = None
-                client = self._get_client()
-                raw_result = client.predict(
-                    text=prefixed,
-                    api_name="/encode",
-                )
-
-            # Handle if returned as stringified JSON or direct list
-            if isinstance(raw_result, str):
-                vec = json.loads(raw_result)
-            else:
-                vec = raw_result
-
-            embeddings.append(vec)
-
-        latency = time.time() - t0
-        rag_embedding_latency_seconds.observe(latency)
-
-        emb_array = np.array(embeddings, dtype=np.float32)
-
-        # Ensure 2D shape (batch_size, 1024)
-        if emb_array.ndim == 1:
-            emb_array = np.expand_dims(emb_array, axis=0)
-        elif emb_array.ndim == 3:
-            emb_array = emb_array.mean(axis=1)
-
-        logger.info(f"Embedding OK (Gradio Space) | {len(texts)} texts | {latency:.2f}s | shape={emb_array.shape}")
-        return emb_array
+                raw = job.result(timeout=self.timeout)
+            except BaseException:
+                job.cancel()
+                raise
+            vector = np.asarray(json.loads(raw) if isinstance(raw, str) else raw, dtype=np.float32)
+            if vector.shape == (1, 1024):
+                vector = vector[0]
+            if vector.shape != (1024,) or not np.isfinite(vector).all():
+                raise ValueError("Invalid embedding dimensions or values")
+            vectors.append(vector)
+        rag_embedding_latency_seconds.observe(time.perf_counter() - started)
+        return np.asarray(vectors, dtype=np.float32)

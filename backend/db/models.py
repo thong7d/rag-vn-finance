@@ -4,10 +4,10 @@ Includes: ChatSession, ChatMessage, UserFeedback, EvaluationLog.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, List, Optional
 
-from sqlalchemy import CheckConstraint, UniqueConstraint, String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func, false
+from sqlalchemy import CheckConstraint, UniqueConstraint, BigInteger, Date, String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -42,6 +42,7 @@ class ChatMessage(Base):
         CheckConstraint("status IN ('pending','succeeded','failed','cancelled')", name="ck_chat_message_status"),
     )
 
+    reserved_tokens: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
     request_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     release_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="succeeded", server_default="succeeded", nullable=False)
@@ -67,6 +68,15 @@ class ChatMessage(Base):
     feedbacks: Mapped[List["UserFeedback"]] = relationship(
         "UserFeedback", back_populates="message", cascade="all, delete-orphan"
     )
+
+
+class TokenBudget(Base):
+    __tablename__ = "token_budgets"
+    __table_args__ = (CheckConstraint("reserved_tokens >= 0", name="ck_token_budget_nonnegative"),)
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    scope: Mapped[str] = mapped_column(String(100), primary_key=True)
+    reserved_tokens: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
 
 
 class UserFeedback(Base):

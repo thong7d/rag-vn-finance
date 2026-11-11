@@ -52,7 +52,30 @@ Dependency errors exposed to callers contain no upstream exception text.
 
 Lifecycle follows [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/);
 startup cancellation follows [asyncio task cancellation](https://docs.python.org/3.11/library/asyncio-task.html#task-cancellation).
-Request deadline and durable terminal states are separate S4/O1 acceptance items.
+## Admission and resource limits
+
+Each API process admits at most four concurrent inferences. Busy requests return 503 with
+Retry-After. A guest may start eight requests/minute and a peer IP twenty/minute by default;
+429 responses precede provider work. The server uses its ASGI peer address; do not trust
+arbitrary client-supplied forwarding headers when configuring a reverse proxy.
+
+JSON request bodies are bounded at 64 KiB even without Content-Length. Uploads exceeding
+ten seconds return 408. Questions remain limited to 4,000 characters. Prompt input is capped
+by UTF-8 byte size, preserving the question and truncating context at a valid character boundary.
+
+A UTC daily global and guest token reservation is committed atomically with pending. It
+charges the full input allowance, protocol overhead and output ceiling for all five possible
+generation attempts, plus decomposition when requested. It survives app restarts and does
+not refund failed/cancelled attempts. These are conservative accounting units; actual provider
+usage and billed cost require separate measurements. The upsert ceiling follows
+[PostgreSQL ON CONFLICT](https://www.postgresql.org/docs/current/sql-insert.html).
+SDK retries are disabled; explicit provider fallbacks remain visible.
+
+The pipeline has a 60-second deadline (admission/storage has a separate five-second bound).
+Timeout/cancellation closes provider streams. If a synchronous call is still running, its
+inference slot stays occupied until the tracked call finishes. Shutdown waits for tracked
+drainers before closing retrieval and DB pools. Token/cost metrics and fault drills remain
+tracked under O3/P2.
 
 ## Development verification
 

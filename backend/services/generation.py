@@ -15,6 +15,8 @@ import asyncio
 import json
 import uuid
 import time
+import httpx
+from core.budgets import MAX_GENERATION_ATTEMPTS
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -38,19 +40,20 @@ Quy tắc bắt buộc:
 5. Khi trích dẫn số liệu tài chính (lãi suất, doanh thu, lợi nhuận,...), luôn đi kèm thời điểm nếu có trong ngữ cảnh."""
 
 
-def _build_user_prompt(question: str, contexts: list[str]) -> str:
-    if not contexts:
-        context_block = "[Không có ngữ cảnh nào được truy xuất.]"
-    else:
-        context_block = "\n\n---\n\n".join(
-            [f"[Đoạn {i+1}]:\n{ctx.strip()}" for i, ctx in enumerate(contexts) if ctx.strip()]
-        )
-    return (
-        f"Dưới đây là các đoạn thông tin được truy xuất từ kho dữ liệu báo chí tài chính Việt Nam:\n\n"
-        f"{context_block}\n\n---\n\n"
-        f"Câu hỏi: {question}\n\n"
-        f"Hãy trả lời câu hỏi dựa vào các đoạn ngữ cảnh trên."
+def _build_user_prompt(question: str, contexts: list[str], *, max_bytes: int = 24_000) -> str:
+    prefix = "Dưới đây là các đoạn thông tin được truy xuất từ kho dữ liệu báo chí tài chính Việt Nam:\n\n"
+    suffix = (
+        f"\n\n---\n\nCâu hỏi: {question}\n\n"
+        "Hãy trả lời câu hỏi dựa vào các đoạn ngữ cảnh trên."
     )
+    available = max_bytes - len((prefix + suffix).encode("utf-8"))
+    if available < 0:
+        raise ValueError("Question exceeds the prompt envelope")
+    context = "\n\n---\n\n".join(
+        f"[Đoạn {i+1}]:\n{text.strip()}" for i, text in enumerate(contexts) if text.strip()
+    ) or "[Không có ngữ cảnh nào được truy xuất.]"
+    context = context.encode("utf-8")[:available].decode("utf-8", errors="ignore")
+    return prefix + context + suffix
 
 
 def _sse(event: str, data: Any) -> str:
@@ -80,7 +83,9 @@ async def stream_answer(
     """
     settings = get_settings()
     contexts = [s["text"] for s in sources if s.get("text")]
-    user_prompt = _build_user_prompt(question, contexts)
+    user_prompt = _build_user_prompt(
+        question, contexts, max_bytes=settings.max_input_bytes - len(RAG_SYSTEM_PROMPT.encode('utf-8')),
+    )
 
     # ── Send sources first ────────────────────────────────────────────────────
     yield _sse("sources", {"sources": sources})
@@ -125,7 +130,7 @@ async def stream_answer(
     ])
 
     # Filter out layers with empty API keys
-    layers = [layer for layer in candidate_layers if layer.get("api_key")]
+    layers = [layer for layer in candidate_layers if layer.get("api_key")][:MAX_GENERATION_ATTEMPTS]
 
     previous_layer = None
 
@@ -139,7 +144,10 @@ async def stream_answer(
         stream = None
         try:
             logger.info("Trying provider model=%s", layer["name"])
-            client = AsyncOpenAI(base_url=layer["base_url"], api_key=layer["api_key"])
+            client = AsyncOpenAI(
+                base_url=layer["base_url"], api_key=layer["api_key"], max_retries=0,
+                timeout=httpx.Timeout(settings.provider_timeout_seconds, connect=3),
+            )
             t0 = time.perf_counter()
             stream = await client.chat.completions.create(
                 model=layer["model"],

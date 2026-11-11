@@ -112,7 +112,7 @@ def _sparse_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
         rag_retrieval_latency_seconds.labels(type="sparse").observe(time.perf_counter() - t0)
         return results
     except Exception as e:
-        logger.error(f"SQLite FTS5 query failed: {e}")
+        logger.error("Sparse retrieval failed error_type=%s", type(e).__name__)
         return []
     finally:
         conn.close()
@@ -143,20 +143,19 @@ def _rerank(query: str, candidates: list[tuple[str, float]], top_n: int) -> list
 
     valid_candidates, valid_docs = zip(*valid)
     try:
-        co = cohere.Client(api_key=settings.cohere_api_key)
-        resp = co.rerank(
-            model="rerank-multilingual-v3.0",
-            query=query,
-            documents=list(valid_docs),
-            top_n=top_n,
-        )
+        with cohere.Client(api_key=settings.cohere_api_key, timeout=settings.provider_timeout_seconds) as co:
+            resp = co.rerank(
+                model="rerank-multilingual-v3.0",
+                query=query, documents=list(valid_docs), top_n=top_n,
+                request_options={"max_retries": 0},
+            )
         reranked = [(valid_candidates[r.index][0], r.relevance_score) for r in resp.results]
         logger.info(f"Cohere rerank OK — top-{top_n} from {len(candidates)} candidates")
 
         rag_retrieval_latency_seconds.labels(type="rerank").observe(time.perf_counter() - t0)
         return reranked
     except Exception as e:
-        logger.warning(f"Cohere rerank failed ({e}), falling back to RRF top-{top_n}")
+        logger.warning("Rerank degraded error_type=%s", type(e).__name__)
         return candidates[:top_n]
 
 
