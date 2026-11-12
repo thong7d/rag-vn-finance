@@ -1,0 +1,21 @@
+{
+  "chunker": {
+    "strategy": "sentence_aware",
+    "revision": "98f316a07c833a2a8d75905a8552d372eb205be4",
+    "max_tokens": 256,
+    "overlap_tokens": 32,
+    "tokenizer": "intfloat/multilingual-e5-large",
+    "tokenizer_revision": "3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3"
+  },
+  "embedding": {
+    "model": "intfloat/multilingual-e5-large",
+    "revision": "3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3",
+    "dimensions": 1024,
+    "query_prefix": "query: ",
+    "passage_prefix": "passage: ",
+    "normalized": true,
+    "dtype": "float32",
+    "batch_size": 32,
+    "max_length": 512
+  }
+}

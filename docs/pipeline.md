@@ -39,6 +39,14 @@ The implementation uses
 to retain source spans. Actual embedding, Qdrant/SQLite build and publication are tracked
 as remaining D2/D3 tasks; no placeholder command claims to implement those operations.
 
+Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
+`pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks
+range from 53 to 256 model-input tokens. Corpus hash:
+`3141075021449c8cede5f4df72e26bc733df19d073dda6d3d554cc01b2c6898a`.
+Chunk-file hash:
+`7eec70ae43489e43235ce2502dbcb20fdf2bc4e2239dd30c2494b760b3af07d2`.
+These are local candidate artifacts, pending embedding, evaluation and promotion.
+
 The current source audit contains 9,999 documents, including 677 from 2025. Under the
 original 2015–2024 scope, validation produces 9,322 documents. Twelve of the 150 QA reference
 11 documents from 2025. The tuning/holdout scope requires an explicit decision before E2;
