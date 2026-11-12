@@ -1,0 +1,45 @@
+# Versioned corpus pipeline
+
+Use the Python 3.11 runtime lock. Install CPU pipeline dependencies with
+`uv sync --frozen --group pipeline`. Runtime serving does not need that dependency group.
+
+Implemented commands:
+
+```text
+python -m rag_release validate --input pipeline/data/processed/cleaned.parquet --output .artifacts/data/validated
+python -m rag_release delta --base .artifacts/data/validated/documents.jsonl --batch delta.json --output .artifacts/data/delta
+python -m rag_release chunk --input .artifacts/data/validated/documents.jsonl --config chunking.json --output .artifacts/chunks/candidate
+```
+
+Validation retains supplied doc_id values and derives missing IDs with the existing
+SHA256(url)[:16] convention, preserving links to the QA corpus. Naive publication timestamps
+use the project's UTC+07:00 source convention. Text is NFC-normalized while retaining case,
+diacritics and internal whitespace. Invalid rows, identical duplicates and conflicting
+document IDs receive explicit quarantine reasons. Conflicting versions are all excluded;
+source row order cannot choose an arbitrary winner.
+
+Artifacts are published as complete directories. Rerunning identical inputs/configuration
+reuses identical output; a different artifact cannot overwrite an existing directory.
+Reports contain hashes/counts and implementation fingerprints, without article content in logs.
+
+A delta JSON contains base_sha256 and an operations array. Each operation has op
+(add/update/delete), doc_id and a document for add/update. Add requires an absent ID,
+update/delete require an existing ID, and duplicate operations for one ID are rejected.
+Applying the same batch to the same immutable base reproduces the same corpus.
+
+Chunking config contains the typed chunker and embedding objects from ReleaseManifest.
+Both use the same full model/tokenizer commit. Token budgets include passage prefixes,
+title context and special tokens. Every chunk retains its original body span and article
+metadata; content IDs bind document content and chunker configuration. Sentence boundaries
+are preferred within the token window. Oversized articles are split, including the
+article_level strategy, so overflow text is retained.
+
+The implementation uses
+[fast tokenizer offset mappings](https://huggingface.co/docs/transformers/main_classes/tokenizer)
+to retain source spans. Actual embedding, Qdrant/SQLite build and publication are tracked
+as remaining D2/D3 tasks; no placeholder command claims to implement those operations.
+
+The current source audit contains 9,999 documents, including 677 from 2025. Under the
+original 2015–2024 scope, validation produces 9,322 documents. Twelve of the 150 QA reference
+11 documents from 2025. The tuning/holdout scope requires an explicit decision before E2;
+the original QA and source files remain preserved.
