@@ -14,7 +14,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - [x] S5: Liveness/readiness and tracked startup/shutdown tasks; verify initialization/failure/cleanup behavior.
 
 ## Week 2: immutable releases
-- [ ] D1: ReleaseManifest and canonical hashes; model/input/config-aware checkpoint/cache; dimension/finiteness validation.
+- [x] D1: ReleaseManifest and canonical hashes; model/input/config-aware checkpoint/cache; dimension/finiteness validation.
 - [ ] D2: CLI validate/chunk/embed/build/package; content IDs, quarantine and reproducible controlled add/update/delete batch.
 - [ ] D3: Versioned SQLite original text/metadata + FTS and Qdrant candidate; checksum/count/ID validation; pinned HF publication.
 - [ ] D4: Manifest-bound serving and SQLite hydration without Qdrant preload; corruption refusal and consistent promotion/rollback.
@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- D1 evidence: 64 focused manifest/cache/checkpoint tests passed after independent RED cache tests. Includes concurrent writers, immutable publication, float32 read/write idempotence, exact input/model fingerprint resume and corruption checks. ADR-001 records the contract; serving/publication migration remains D2–D4.
 - S4 evidence: independent admission RED 6 failed/5 passed; final backend 121 passed, PostgreSQL migration/budget/state 10 passed, Chrome 3 passed, frontend 17 passed/build clean. Tests cover four live streams, busy/guest/IP refusal before provider, atomic budgets and restart persistence, both deadline boundaries, body limits with/without Content-Length, and slots held while cancelled sync work actually drains. Token reservations are conservative accounting units, not measured provider usage/cost.
 - O1 evidence: independent RED 7/7 failed; GREEN 7 HTTP/ASGI lifecycle cases prove commit visibility with independent readers and injected commit faults. Six real state/FK/concurrency/recovery cases passed on PostgreSQL; both migration paths plus schema-drift checks passed; 3 Chrome cases passed after durable storage changes. SQLite fixture now uses independent file connections for concurrency.
 - S5 evidence: independent RED 14/14 failed; GREEN backend 79 passed. Initializing/failed/ready HTTP state table, authenticated ask admission, initialization failure and cancellation-before-resource-close verified. Legacy Qdrant hydration remains D4.
