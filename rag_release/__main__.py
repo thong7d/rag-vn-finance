@@ -29,6 +29,10 @@ def main(argv=None):
     chunk.add_argument("--input", type=Path, required=True)
     chunk.add_argument("--config", type=Path, required=True)
     chunk.add_argument("--output", type=Path, required=True)
+    sparse = commands.add_parser("build-sparse", help="Build verified SQLite metadata and BM25")
+    sparse.add_argument("--chunks", type=Path, required=True)
+    sparse.add_argument("--config", type=Path, required=True)
+    sparse.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
@@ -54,6 +58,13 @@ def main(argv=None):
             batch = ValidatedCorpus(documents, (), corpus_fingerprint(documents))
             provenance = {"operation": "delta", "base_sha256": validated.fingerprint,
                           "input_sha256": file_sha256(args.batch)}
+        elif args.command == "build-sparse":
+            from rag_release.chunk_config import ChunkBuildConfig
+            from rag_release.sparse import build_sparse
+            settings = ChunkBuildConfig.model_validate_json(args.config.read_bytes())
+            report = build_sparse(args.chunks, config=settings, output=args.output)
+            print(json.dumps(report, ensure_ascii=True))
+            return 0
         else:
             from rag_release.chunk_config import ChunkBuildConfig
             from rag_release import chunking

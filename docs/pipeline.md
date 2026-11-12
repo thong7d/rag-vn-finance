@@ -9,6 +9,7 @@ Implemented commands:
 python -m rag_release validate --input pipeline/data/processed/cleaned.parquet --output .artifacts/data/validated
 python -m rag_release delta --base .artifacts/data/validated/documents.jsonl --batch delta.json --output .artifacts/data/delta
 python -m rag_release chunk --input .artifacts/data/validated/documents.jsonl --config chunking.json --output .artifacts/chunks/candidate
+python -m rag_release build-sparse --chunks .artifacts/chunks/candidate --config chunking.json --output .artifacts/sparse/candidate
 ```
 
 Validation retains supplied doc_id values and derives missing IDs with the existing
@@ -36,8 +37,12 @@ article_level strategy, so overflow text is retained.
 
 The implementation uses
 [fast tokenizer offset mappings](https://huggingface.co/docs/transformers/main_classes/tokenizer)
-to retain source spans. Actual embedding, Qdrant/SQLite build and publication are tracked
-as remaining D2/D3 tasks; no placeholder command claims to implement those operations.
+to retain source spans. SQLite build keeps complete original chunk JSON separately from
+FTS tokens and uses [FTS5 BM25](https://www.sqlite.org/fts5.html#the_bm25_function)
+with `unicode61 remove_diacritics 0`. Input file hashes, per-chunk content IDs, canonical
+ordering, contiguous chunk indices and aggregate counts are checked before atomic publication.
+The read-only reader checks the file hash/count/ID set and hydrates only requested IDs.
+Actual embedding, Qdrant build and Hub publication remain D2/D3 tasks.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks
@@ -45,7 +50,10 @@ range from 53 to 256 model-input tokens. Corpus hash:
 `3141075021449c8cede5f4df72e26bc733df19d073dda6d3d554cc01b2c6898a`.
 Chunk-file hash:
 `7eec70ae43489e43235ce2502dbcb20fdf2bc4e2239dd30c2494b760b3af07d2`.
-These are local candidate artifacts, pending embedding, evaluation and promotion.
+The full SQLite candidate contains the same 51,634 IDs and has SHA256
+`c5b78a218247fdfeb3605ccbbcb43a8afc2f5f7899249dbeb3e6e42659d49ca9`
+(324,968,448 bytes, SQLite 3.53.1). These are local candidate artifacts, pending embedding,
+evaluation and promotion.
 
 The current source audit contains 9,999 documents, including 677 from 2025. Under the
 original 2015–2024 scope, validation produces 9,322 documents. Twelve of the 150 QA reference

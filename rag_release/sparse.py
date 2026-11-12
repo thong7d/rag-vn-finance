@@ -1,0 +1,126 @@
+"""Immutable SQLite metadata and FTS5 BM25 artifacts, with read-only ID hydration."""
+import json
+import os
+import re
+import sqlite3
+import tempfile
+import unicodedata
+from pathlib import Path
+
+from rag_release.chunk_source import iter_verified_chunks, read_chunk_report
+from rag_release.io import publish_directory
+from rag_release.manifest import canonical_bytes, canonical_hash, file_sha256
+
+
+def tokenize_vi(text: str) -> list[str]:
+    text = unicodedata.normalize("NFC", text).lower()
+    return [word for word in re.sub(r"[^\w\s]", " ", text).split() if len(word) > 1]
+
+
+def build_sparse(chunks_directory, *, config, output: Path) -> dict:
+    source = read_chunk_report(chunks_directory, config)
+    output = Path(output).absolute()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".sparse-", dir=output.parent) as temporary:
+        staging = Path(temporary)
+        database = staging / "index.sqlite"
+        connection = sqlite3.connect(database)
+        try:
+            connection.execute("PRAGMA journal_mode=DELETE")
+            connection.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            connection.execute("CREATE TABLE chunks (chunk_id TEXT PRIMARY KEY, doc_id TEXT NOT NULL, payload TEXT NOT NULL)")
+            connection.execute("CREATE INDEX chunks_doc_id ON chunks(doc_id)")
+            connection.execute("CREATE VIRTUAL TABLE search USING fts5(chunk_id UNINDEXED, tokens, tokenize='unicode61 remove_diacritics 0')")
+            metadata = {"schema_version": 1, "chunk_report": source.model_dump(mode="json"),
+                        "sparse_tokenizer": "whitespace_vi_v1", "sqlite_version": sqlite3.sqlite_version}
+            connection.execute("INSERT INTO metadata VALUES ('release', ?)", (canonical_bytes(metadata).decode(),))
+            for chunk in iter_verified_chunks(chunks_directory, config, source):
+                connection.execute("INSERT INTO chunks VALUES (?, ?, ?)", (
+                    chunk.chunk_id, chunk.doc_id, canonical_bytes(chunk.model_dump(mode="json")).decode(),
+                ))
+                connection.execute("INSERT INTO search VALUES (?, ?)", (
+                    chunk.chunk_id, " ".join(tokenize_vi(chunk.text)),
+                ))
+            connection.execute("INSERT INTO search(search) VALUES ('optimize')")
+            connection.execute("INSERT INTO search(search) VALUES ('integrity-check')")
+            connection.commit()
+            if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("SQLite integrity check failed")
+        finally:
+            connection.close()
+        with database.open("r+b") as stream:
+            os.fsync(stream.fileno())
+        report = {
+            "schema_version": 1, "operation": "build-sparse",
+            "chunk_count": source.chunk_count, "documents_indexed": source.documents_indexed,
+            "chunk_ids_sha256": source.chunk_ids_sha256, "corpus_sha256": source.corpus_sha256,
+            "chunks_sha256": source.chunks_sha256, "config_sha256": source.config_sha256,
+            "sqlite_sha256": file_sha256(database), "size_bytes": database.stat().st_size,
+            "sqlite_version": sqlite3.sqlite_version,
+            "implementation_sha256": canonical_hash({
+                name: file_sha256(Path(__file__).parent / name)
+                for name in ["sparse.py", "chunk_source.py", "io.py", "manifest.py"]
+            }),
+        }
+        with (staging / "report.json").open("wb") as stream:
+            stream.write(canonical_bytes(report))
+            stream.flush()
+            os.fsync(stream.fileno())
+        publish_directory(staging, output)
+    return report
+
+
+class SparseIndex:
+    def __init__(self, path: Path, *, expected_sha256: str, expected_count: int, expected_ids_sha256: str):
+        path = Path(path).absolute()
+        if path.is_symlink() or file_sha256(path) != expected_sha256:
+            raise ValueError("SQLite checksum mismatch")
+        self.connection = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            metadata = json.loads(self.connection.execute("SELECT value FROM metadata WHERE key='release'").fetchone()[0])
+            source = metadata["chunk_report"]
+            count = self.connection.execute("SELECT count(*) FROM chunks").fetchone()[0]
+            ids = [row[0] for row in self.connection.execute("SELECT chunk_id FROM chunks ORDER BY chunk_id")]
+            if (metadata["schema_version"] != 1 or count != expected_count
+                    or source["chunk_count"] != expected_count
+                    or source["chunk_ids_sha256"] != expected_ids_sha256
+                    or canonical_hash(ids) != expected_ids_sha256
+                    or self.connection.execute("SELECT count(*) FROM search").fetchone()[0] != count
+                    or self.connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"):
+                raise ValueError("SQLite release count or ID mismatch")
+        except BaseException:
+            self.connection.close()
+            raise
+
+    def search(self, query: str, *, limit: int) -> list[tuple[str, float]]:
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Sparse search limit must be between 1 and 100")
+        tokens = list(dict.fromkeys(tokenize_vi(query)))[:256]
+        if not tokens:
+            return []
+        expression = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+        return self.connection.execute(
+            "SELECT chunk_id, -bm25(search) FROM search WHERE search MATCH ? ORDER BY bm25(search), chunk_id LIMIT ?",
+            (expression, limit),
+        ).fetchall()
+
+    def hydrate(self, chunk_ids: list[str]) -> dict[str, dict]:
+        identifiers = list(dict.fromkeys(chunk_ids))
+        if len(identifiers) > 100:
+            raise ValueError("Hydration is limited to 100 IDs")
+        if not identifiers:
+            return {}
+        placeholders = ",".join("?" for _ in identifiers)
+        rows = self.connection.execute(f"SELECT chunk_id, payload FROM chunks WHERE chunk_id IN ({placeholders})",
+                                       identifiers).fetchall()
+        payloads = {identifier: json.loads(value) for identifier, value in rows}
+        return {identifier: payloads[identifier] for identifier in identifiers if identifier in payloads}
+
+    def close(self):
+        self.connection.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- D3 partial evidence: atomic SQLite metadata/FTS5 build and read-only hydration implemented; 11 corruption/reproducibility/CLI cases pass. Actual candidate contains 51,634 chunks and matches the chunk ID hash. Qdrant and pinned Hub publication remain open.
 - E1 partial evidence: independent RED confirmed missing per-list RRF; 25 cases now pass for rank reset, deduplication, exact permutation invariance and deterministic ties. Shared orchestration/serving integration remains open.
 - D2 actual chunk evidence: pinned E5 tokenizer produced 51,634 chunks covering all 9,322 accepted documents, with model-input lengths 53–256 tokens; local candidate hashes are recorded in docs/pipeline.md. No serving promotion.
 - D2 partial evidence: validate/delta/chunk CLI and source-span/content-ID tests are implemented; full Parquet audit found 9,322 valid 2015–2024 documents and 677 rows from 2025. Twelve existing QA reference 11 documents from 2025; scope decision requested before E2. Embedding/build/package, actual index delta proof and publication remain open.
