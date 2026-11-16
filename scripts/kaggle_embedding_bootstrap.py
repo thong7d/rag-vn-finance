@@ -86,6 +86,11 @@ def main():
         source = matches[0].parent
     work = Path("/tmp/finance-embedding-source")
     data = stage_input(source, work, expected_job=JOB_SHA256, expanded_source=EXPANDED_SOURCE_SHA256)
+    driver = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+                            capture_output=True, text=True, timeout=20)
+    if driver.returncode != 0:
+        raise ValueError("GPU driver preflight failed; refuse to install the encoder on a CPU image")
+    print(json.dumps({"event": "gpu_driver_ready", "devices": driver.stdout.strip().splitlines()}), flush=True)
     environment = Path("/tmp/finance-embedding-env")
     # Kaggle's host image currently uses Python 3.13; the reviewed runtime lock targets 3.11.
     uv_root = Path("/tmp/finance-embedding-uv")
