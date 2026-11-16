@@ -327,7 +327,19 @@ async def test_short_deadline_cancels_provider_startup_before_a_stream_exists(
     generation = importlib.import_module("services.generation")
     monkeypatch.setattr(generation, "AsyncOpenAI", StartupClient)
 
-    result = await drive_ask(request_app)
+    from tests.support.deadlines import RequestDeadlines
+    deadlines = RequestDeadlines(monkeypatch, seconds=0.05)
+    task = asyncio.create_task(drive_ask(request_app))
+    try:
+        await asyncio.wait_for(startup_started.wait(), timeout=5)
+        assert len(deadlines.scopes) == 1, "The configured request timeout must own provider startup"
+        deadlines.expire()
+        result = await task
+    finally:
+        deadlines.expire()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
     assert result["status"] == 200
     assert result["accepted_snapshot"]["status"] == "pending"
