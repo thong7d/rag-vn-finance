@@ -20,6 +20,7 @@ from core.logging import setup_logger
 from core.metrics import rag_retrieval_latency_seconds
 from services.sqlite_loader import get_sqlite_path
 from services.embedding import OpenRouterEmbeddingAPI
+from rag_release.ranking import reciprocal_rank_fusion
 
 logger = setup_logger("RetrievalService")
 
@@ -113,7 +114,7 @@ def _sparse_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
         return results
     except Exception as e:
         logger.error("Sparse retrieval failed error_type=%s", type(e).__name__)
-        return []
+        raise
     finally:
         conn.close()
 
@@ -124,12 +125,7 @@ def _rrf(
     k: int,
     top_n: int,
 ) -> list[tuple[str, float]]:
-    scores: dict[str, float] = {}
-    for rank, (cid, _) in enumerate(dense):
-        scores[cid] = scores.get(cid, 0.0) + 1.0 / (k + rank + 1)
-    for rank, (cid, _) in enumerate(sparse):
-        scores[cid] = scores.get(cid, 0.0) + 1.0 / (k + rank + 1)
-    return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:top_n]
+    return reciprocal_rank_fusion([dense, sparse], k=k, limit=top_n)
 
 
 def _rerank(query: str, candidates: list[tuple[str, float]], top_n: int) -> list[tuple[str, float]]:
@@ -207,13 +203,13 @@ def sparse_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
     return _sparse_retrieve(query, top_k)
 
 
-def fuse_and_rerank(query: str, dense: list, sparse: list) -> list[dict[str, Any]]:
+def fuse_and_rerank(query: str, rank_lists: list[list[tuple[str, float]]]) -> list[dict[str, Any]]:
     """
-    Public — RRF fusion + Cohere Rerank + build result dicts.
-    Called by ask.py after emitting retrieval progress events.
+    Fuse each query/modality list independently, rerank against the original question,
+    then hydrate source metadata. Called after bounded retrieval completes.
     """
     settings = get_settings()
-    fused = _rrf(dense, sparse, k=settings.rrf_k, top_n=settings.top_k_hybrid)
+    fused = reciprocal_rank_fusion(rank_lists, k=settings.rrf_k, limit=settings.top_k_hybrid)
     reranked = _rerank(query, fused, top_n=settings.top_k_rerank)
     results = []
     for cid, score in reranked:

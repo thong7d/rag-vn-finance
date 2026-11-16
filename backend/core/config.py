@@ -64,6 +64,7 @@ class Settings(BaseSettings):
 
     # ── Query Decomposition ──────────────────────────────────────────────────
     decompose_max_subqueries: int = Field(3, ge=1, le=3)
+    retrieval_parallel_queries: int = Field(2, ge=1, le=3)
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     # Comma-separated list; set to your Vercel domain on production

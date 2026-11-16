@@ -121,7 +121,7 @@ Production needs a same-origin proxy and the production security settings from t
 
 ## Validation
 
-Local evidence on 2026-11-16: **286 backend tests passed** and **9 isolated Qdrant server/CLI
+Local evidence on 2026-11-16: **305 backend tests passed** and **9 isolated Qdrant server/CLI
 cases passed**. These do not establish hosted CI or production deployment success.
 
 ```text

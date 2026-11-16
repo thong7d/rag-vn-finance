@@ -77,6 +77,22 @@ inference slot stays occupied until the tracked call finishes. Shutdown waits fo
 drainers before closing retrieval and DB pools. Token/cost metrics and fault drills remain
 tracked under O3/P2.
 
+## Retrieval behavior
+
+Each query/modality contributes an independent ranked list to RRF; ranks restart for each
+list, duplicate IDs within one list count once, and ties sort by chunk ID. Decomposition
+keeps its existing query selection policy, capped at three unique subqueries. At most two
+subqueries run concurrently by default (`RETRIEVAL_PARALLEL_QUERIES`, maximum three).
+Dense and sparse lookup run sequentially within each subquery, bounding simultaneous workers.
+
+A failed modality leaves the other modality available, and Cohere failure keeps fused ranking.
+If there are no usable rankings or hydrated sources, the request terminates with
+RETRIEVAL_UNAVAILABLE before the LLM is called. Error text contains no upstream content.
+Cancellation propagates through the query tasks; synchronous work remains owned by WorkTracker
+until it actually finishes. Independent SSE regressions cover score/order invariance, both
+degradation directions, empty retrieval, concurrency and cancellation/drain.
+Manifest-bound adapters and the evaluation runner still require D4/E4 integration.
+
 ## Development verification
 
 Use Python 3.11.17 and uv.lock; keep the isolated local virtualenv outside version control.

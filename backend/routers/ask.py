@@ -4,9 +4,9 @@ ask.py — FastAPI router for POST /api/ask and GET /api/health.
 Pipeline (async orchestration with SSE progress events):
   1. [If decompose] event: decomposition {sub_queries: [...]}
   2. event: progress  {step: "embedding",     label: ..., eta_s: 2}
-  3. dense_retrieve()  — HF Inference API + Qdrant
+  3. bounded query execution — dense and sparse ranked lists stay independent
   4. event: progress  {step: "sparse_search", label: ..., eta_s: 1}
-  5. sparse_retrieve() — SQLite FTS5 BM25
+  5. report retrieval completion; individual modality errors may degrade safely
   6. event: progress  {step: "rerank",        label: ..., eta_s: 3}
   7. fuse_and_rerank() — RRF + Cohere Rerank
   8. stream_answer()  — sources → token × N → done
@@ -29,6 +29,7 @@ from core.security import get_guest_id
 from core.readiness import require_ready
 from core.streaming import OwnedStreamingResponse
 from core.workers import WorkTracker
+from rag_release.retrieval import collect_rank_lists
 from pydantic import BaseModel
 
 from core.config import get_settings
@@ -95,68 +96,35 @@ async def _pipeline_events(
         "eta_s": 2 * len(queries),
     })
 
-    all_dense = []
-    try:
-        for q in queries:
-            dense = await tracker.call(
-                retrieval_service.dense_retrieve,
-                q,
-                settings.top_k_hybrid,
-            )
-            all_dense.extend(dense)
-    except Exception as e:
-        logger.error("Dense retrieval failed error_type=%s", type(e).__name__)
+    batch = await collect_rank_lists(
+        queries, dense=retrieval_service.dense_retrieve, sparse=retrieval_service.sparse_retrieve,
+        candidates=settings.top_k_hybrid, max_subqueries=settings.decompose_max_subqueries,
+        parallel_queries=settings.retrieval_parallel_queries, run_sync=tracker.call,
+    )
+    if batch.degraded:
+        logger.warning("Retrieval degraded modalities=%s", ",".join(batch.degraded))
+    if not any(batch.rank_lists):
         yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
         return
 
-    # ── Step 2: Sparse retrieval (SQLite FTS5 BM25 — fast, non-fatal) ────────
     yield _sse("progress", {
         "step": "sparse_search",
-        "label": "BM25 full-text search on SQLite FTS5...",
+        "label": "Đã tìm các nguồn liên quan.",
         "eta_s": 1,
     })
-
-    all_sparse = []
-    try:
-        for q in queries:
-            sparse = await tracker.call(
-                retrieval_service.sparse_retrieve,
-                q,
-                settings.top_k_hybrid,
-            )
-            all_sparse.extend(sparse)
-    except Exception as e:
-        logger.warning("Sparse retrieval failed error_type=%s", type(e).__name__)
-
-    # ── Deduplicate by chunk_id (keep highest score) ─────────────────────────
-    if decompose and len(queries) > 1:
-        dense_dedup = {}
-        for cid, score in all_dense:
-            if cid not in dense_dedup or score > dense_dedup[cid]:
-                dense_dedup[cid] = score
-        all_dense = list(dense_dedup.items())
-
-        sparse_dedup = {}
-        for cid, score in all_sparse:
-            if cid not in sparse_dedup or score > sparse_dedup[cid]:
-                sparse_dedup[cid] = score
-        all_sparse = list(sparse_dedup.items())
-
-    # ── Step 3: RRF fusion + Cohere Rerank ───────────────────────────────────
     yield _sse("progress", {
         "step": "rerank",
-        "label": "Cohere reranking top-30 candidates...",
+        "label": "Đang chọn các nguồn phù hợp nhất...",
         "eta_s": 3,
     })
     try:
         sources = await tracker.call(
-            retrieval_service.fuse_and_rerank,
-            question,  # rerank against original question for relevance
-            all_dense,
-            all_sparse,
+            retrieval_service.fuse_and_rerank, question, batch.rank_lists,
         )
-    except Exception as e:
-        logger.error("Rerank failed error_type=%s", type(e).__name__)
+        if not sources:
+            raise ValueError("No retrievable source metadata")
+    except Exception as exc:
+        logger.error("Rerank failed error_type=%s", type(exc).__name__)
         yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
         return
 
