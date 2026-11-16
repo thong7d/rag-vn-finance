@@ -28,6 +28,13 @@ approval question is pending. No upload, Space restart, GPU inference or serving
 occurred in this increment. The old Space source is still
 7bb019cc3de9138159d29de8b87d84849711c652.
 
+reference-preparation.json records an actual offline verification of the full chunk/vector
+artifacts against the manifest and verified SQLite. Three references were selected at rows 0,
+25,817 and 51,633, with matching content-addressed payloads and 1,024-dimensional finite unit
+vectors. Their local canary-file hash and individual text/vector hashes are recorded; no raw
+article text or vector values are included here. The exact preparation script is retained as
+reference-preparation.py.txt and bound by script_sha256. No model-provider calls occurred.
+
 Actual private SQLite and Cloud dense resource verification remain recorded in
 ../dense-startup-20261116/. The encoder still needs an actual metadata/runtime observation
 and numerical passage comparison against the verified GPU artifact. FastAPI is not yet
