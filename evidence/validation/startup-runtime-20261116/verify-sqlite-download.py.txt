@@ -1,0 +1,48 @@
+"""Actual pinned private-artifact readback, never a model invocation."""
+import asyncio
+import json
+import logging
+import shutil
+import sys
+import time
+from datetime import datetime,timezone
+from pathlib import Path
+sys.path[:0]=[str(Path.cwd()),str(Path.cwd()/"backend")]
+from dotenv import dotenv_values
+from rag_release.manifest import ReleaseManifest,canonical_bytes,file_sha256
+from rag_release.sparse import VerifiedSparseArtifact
+from services.release_download import fetch_sqlite
+
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+manifest=ReleaseManifest.load(".artifacts/releases/historical-serving-v2-01/manifest.json")
+out=Path(".artifacts/startup-download/historical-pinned-01")
+out.mkdir(parents=True,exist_ok=True)
+if shutil.disk_usage(out).free<manifest.sqlite.size_bytes+512*1024*1024:
+    raise SystemExit("Insufficient workspace free space for verified artifact readback")
+started=time.monotonic()
+async def download():
+    async with asyncio.timeout(120):
+        return await fetch_sqlite(
+            manifest.sqlite,cache=out/"cache",token=dotenv_values("backend/.env").get("HF_TOKEN"),
+        )
+try:
+    path=asyncio.run(download())
+    download_seconds=time.monotonic()-started
+    sparse=VerifiedSparseArtifact(path,manifest=manifest)
+except Exception as exc:
+    report={"operation":"bounded-private-sqlite-readback","status":"failed",
+            "error_type":type(exc).__name__,"elapsed_seconds":time.monotonic()-started,
+            "model_provider_calls":0}
+    (out/"failure.json").write_bytes(canonical_bytes(report))
+    print(json.dumps(report))
+    raise SystemExit(1)
+report={"schema_version":1,"operation":"bounded-private-sqlite-readback","status":"verified",
+        "verified_at":datetime.now(timezone.utc).isoformat(),"release_id":manifest.release_id,
+        "artifact":manifest.sqlite.model_dump(mode="json"),
+        "download_seconds":download_seconds,"elapsed_seconds":time.monotonic()-started,
+        "documents":sparse.chunk_report.documents_indexed,"chunks":sparse.chunk_report.chunk_count,
+        "model_provider_calls":0,"script_sha256":file_sha256(__file__),
+        "downloader_sha256":file_sha256("backend/services/release_download.py"),
+        "limits":"Actual bounded Hub download plus SQLite SHA/schema/count/provenance verification; no SDK runtime factory, GPU inference or serving promotion."}
+(out/"report.json").write_bytes(canonical_bytes(report))
+print(json.dumps(report))

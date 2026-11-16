@@ -4,6 +4,7 @@ The caller owns the supplied Gradio client and closes it on startup failure/shut
 Remote metadata plus numerical canaries are operational checks, not hardware attestation.
 """
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -92,8 +93,8 @@ def _unit_vector(values, dimensions):
 
 
 def _invoke(client, endpoint, timeout_seconds, **kwargs):
-    # Official client uses submit + bounded result; cancellation is best effort.
-    # https://www.gradio.app/docs/python-client/client
+    # The owned client protocol supplies submit/result and best-effort cancellation.
+    # Production HTTP lifecycle/deadline ownership lives in services.encoder_http.
     job = client.submit(api_name=endpoint, **kwargs)
     try:
         return job.result(timeout=timeout_seconds)
@@ -123,10 +124,14 @@ class VerifiedQueryEncoder:
     _client: object = field(repr=False, compare=False)
 
     def __init__(self, client, *, manifest: ReleaseManifest, contract: EncoderContract,
-                 canaries: tuple[PassageCanary, ...], timeout_seconds: float = 15.0):
+                 canaries: tuple[PassageCanary, ...], timeout_seconds: float = 15.0,
+                 startup_check: Callable[[], None] | None = None):
         if (type(timeout_seconds) not in (float, int) or not math.isfinite(timeout_seconds)
                 or not 0 < timeout_seconds <= 15):
             raise ValueError("Encoder job timeout must be positive and at most 15 seconds")
+        if startup_check is not None and not callable(startup_check):
+            raise ValueError("Invalid encoder startup checkpoint")
+        check = startup_check if startup_check is not None else lambda: None
         expected = EncoderContract.for_release(
             manifest, implementation_sha256=contract.implementation_sha256,
             dependency_lock_sha256=contract.dependency_lock_sha256,
@@ -143,11 +148,15 @@ class VerifiedQueryEncoder:
             references.append(_unit_vector(canary.vector, contract.dimensions))
         if len({reference.tobytes() for reference in references}) != len(references):
             raise ValueError("Encoder canary vectors must be distinct")
+        check()
         observed = _parse(EncoderContract, _invoke(client, "/metadata", timeout_seconds))
+        check()
         if observed != contract:
             raise ValueError("Encoder metadata differs from the selected release")
         for canary, reference in zip(canaries, references, strict=True):
+            check()
             actual = _encode(client, contract, canary.text, "passage", timeout_seconds)
+            check()
             # Fixed FP32 tolerances; callers cannot weaken acceptance thresholds.
             actual64, reference64 = actual.astype(np.float64), reference.astype(np.float64)
             cosine = float(np.dot(actual64, reference64) / (
@@ -155,6 +164,7 @@ class VerifiedQueryEncoder:
             ))
             if float(np.max(np.abs(actual - reference))) > 5e-5 or cosine < 1.0 - 1e-5:
                 raise ValueError("Encoder passage canary differs from the pinned GPU artifact")
+        check()
         object.__setattr__(self, "manifest", manifest)
         object.__setattr__(self, "contract", contract)
         object.__setattr__(self, "timeout_seconds", float(timeout_seconds))

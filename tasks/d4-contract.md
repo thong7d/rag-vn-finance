@@ -8,8 +8,9 @@ candidate. Space source 665ddab09efd97000092228fdb9bff1c1a6db137 passed actual m
 three GPU passage canaries plus a query. Latest source d8f6ca947c10d7214b9a555c84c0a5dd35afa317
 corrects legacy normalization; its metadata/pip check pass, with fresh numerical validation
 awaiting additional authorized inference. Immutable model plans and ReleaseRuntime composition
-are implemented/tested. Per-request selection, DB reservation wiring, the complete startup
-factory and serving migration remain open.
+are implemented/tested. The tracked startup factory and owned HTTP encoder transport are implemented/tested, including
+actual private SQLite download and CPU-only Space metadata observations. Per-request selection,
+DB reservation wiring, complete real startup acceptance and serving migration remain open.
 References: CONSTRAINTS.md, tasks/plan.md, ADR-001/003 and the actual receipts under
 evidence/releases/historical-pinned-01.
 

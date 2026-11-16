@@ -1,0 +1,66 @@
+"""Read CPU-only endpoints through the owned HTTP transport; never call encode."""
+import asyncio
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+from dotenv import dotenv_values
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "backend")]
+from rag_release.encoder_gateway import EncoderContract
+from rag_release.manifest import canonical_bytes, file_sha256
+from services.encoder_http import EncoderHTTPClient
+
+REV = "d8f6ca947c10d7214b9a555c84c0a5dd35afa317"
+SPACE = "thong7d/e5-embedding-api"
+
+
+async def main():
+    started = time.monotonic()
+    token = {**dotenv_values(ROOT / "pipeline/.env"), **dotenv_values(ROOT / "backend/.env")}.get("HF_TOKEN")
+    baseline = json.loads((ROOT / ".artifacts/encoder/pinned-space-20261116-v4/metadata-only.json").read_bytes())
+    expected = EncoderContract.model_validate(baseline["contract"])
+    async def probe():
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as hub:
+            response = await hub.get("https://huggingface.co/api/spaces/" + SPACE)
+            response.raise_for_status()
+            value = response.json()
+            assert value["id"] == SPACE and value["sha"] == REV
+            assert value["runtime"]["sha"] == REV and value["runtime"]["stage"] == "RUNNING"
+            return value["host"]
+    origin = await probe()
+    client = EncoderHTTPClient(origin, loop=asyncio.get_running_loop(), token=token)
+    try:
+        metadata = await asyncio.to_thread(client.submit(api_name="/metadata").result, timeout=15)
+        assert EncoderContract.model_validate(metadata) == expected
+        runtime = await asyncio.to_thread(client.submit(api_name="/runtime").result, timeout=15)
+        assert runtime["dependency_check_passed"] is True
+        assert runtime["implementation_sha256"] == expected.implementation_sha256
+        assert runtime["dependency_lock_sha256"] == expected.dependency_lock_sha256
+        assert runtime["snapshot_revision"] == expected.revision
+        assert await probe() == origin
+    finally:
+        client.close()
+    report = {
+        "schema_version": 1, "observed_at": datetime.now(timezone.utc).isoformat(),
+        "operation": "verify-owned-http-encoder-metadata-only", "space_id": SPACE,
+        "space_commit": REV, "metadata_contract": metadata, "runtime": runtime,
+        "model_provider_calls": 0, "gpu_inference_calls": 0,
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "source_sha256": {path: file_sha256(ROOT / path) for path in (
+            "backend/services/encoder_http.py", ".local/verify_encoder_http_metadata.py")},
+        "limits": "CPU metadata and HTTP/SSE ownership evidence only; no encoder numeric acceptance or serving promotion.",
+    }
+    out = ROOT / ".artifacts/encoder/owned-http-20261116/report.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(canonical_bytes(report))
+    print(json.dumps({"success": True, "report": str(out.relative_to(ROOT)),
+                      "elapsed_seconds": report["elapsed_seconds"], "gpu_inference_calls": 0}))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

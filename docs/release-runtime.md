@@ -20,5 +20,5 @@ Eight integration cases exercise manifest/encoder mismatch refusal, frozen field
 replacement during retrieval, captured decomposition, source provenance, rejection before
 generation and provider stream/client cleanup through the runtime iterator.
 These are component-composition checks with local fixtures. They do not prove FastAPI captures
-the instance before admission/persistence. That route cutover and the complete startup factory
-remain required before declaring D4 complete.
+the instance before admission/persistence. The [startup factory](release-startup.md) is now implemented and tested independently;
+FastAPI lifecycle/admission wiring and actual complete startup remain required before declaring D4 complete.

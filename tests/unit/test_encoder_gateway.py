@@ -240,6 +240,27 @@ def test_cosine_uses_actual_norms_for_identical_vectors_within_unit_tolerance(ga
     )
 
 
+def test_startup_checkpoint_stops_before_canaries_when_cancelled_after_metadata(gateway_case):
+    case = gateway_case
+    def checkpoint():
+        if case.client.calls:
+            raise InterruptedError("fixture startup cancelled")
+    with pytest.raises(InterruptedError):
+        case.create(startup_check=checkpoint)
+    assert [name for name,_ in case.client.calls] == ["/metadata"]
+
+
+def test_startup_checkpoint_is_not_retained_as_a_query_deadline(gateway_case):
+    case = gateway_case
+    expired = False
+    def checkpoint():
+        if expired:
+            raise InterruptedError("expired startup")
+    encoder = case.create(startup_check=checkpoint)
+    expired = True
+    assert encoder("query after startup", spec=case.manifest.embedding).shape == (1024,)
+
+
 def test_fp32_rounding_within_fixed_canary_tolerance_is_accepted(gateway_case):
     case = gateway_case
     references = list(case.canaries)
