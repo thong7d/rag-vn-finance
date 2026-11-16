@@ -134,6 +134,9 @@ Generation/decomposition now import shared definitions from `rag_release.prompts
 line endings are normalized to LF. Wrapper/template changes therefore invalidate their hash.
 Python source must remain present in the image for these fingerprints. Startup comparison
 against a selected manifest remains part of D4; the helper alone does not attest a deployment.
+`VerifiedSparseArtifact` now provides a verified-once, thread-safe resource boundary with
+per-call read-only connections and no query-time full-file hash. See [ADR-004](decisions/004-verified-sparse-resource.md)
+for filesystem trust assumptions and actual candidate evidence. FastAPI runtime wiring remains open.
 Controlled add/update/delete index proof and manifest-bound serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
