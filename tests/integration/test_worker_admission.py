@@ -15,7 +15,7 @@ async def test_deadline_does_not_admit_more_than_four_running_blocking_calls(req
     configure_limits(request_app, monkeypatch, REQUEST_DEADLINE_SECONDS=0.1)
     deadlines = RequestDeadlines(monkeypatch, seconds=0.1)
     release = threading.Event()
-    all_started = asyncio.Event()
+    worker_started = asyncio.Queue()
     loop = asyncio.get_running_loop()
     started = []
     lock = threading.Lock()
@@ -23,8 +23,7 @@ async def test_deadline_does_not_admit_more_than_four_running_blocking_calls(req
     def blocking_retrieval(*_):
         with lock:
             started.append(True)
-            if len(started) == 4:
-                loop.call_soon_threadsafe(all_started.set)
+            loop.call_soon_threadsafe(worker_started.put_nowait, len(started))
         assert release.wait(timeout=10), "Test must release its blocking work"
         return [("fixture-chunk", 1.0)]
 
@@ -32,13 +31,16 @@ async def test_deadline_does_not_admit_more_than_four_running_blocking_calls(req
     monkeypatch.setattr(retrieval, "dense_retrieve", blocking_retrieval)
     async with client_for(request_app.app) as client:
         await bootstrap(client)
-        requests = [asyncio.create_task(post_question(client)) for _ in range(4)]
+        requests = []
         try:
-            # Functional capacity/cancellation invariant: reach four real blocked
-            # workers before expiring their real asyncio.Timeout scopes.
-            await asyncio.wait_for(all_started.wait(), timeout=5)
+            # Admit one request at a time so this worker-capacity scenario does
+            # not depend on concurrent SQLite writer scheduling. All four actual
+            # worker calls remain blocked together until their deadlines expire.
+            for expected in range(1, 5):
+                requests.append(asyncio.create_task(post_question(client)))
+                assert await asyncio.wait_for(worker_started.get(), timeout=5) == expected
             assert len(started) == 4
-            assert len(deadlines.scopes) == 4
+            assert len(deadlines.scopes) == len(deadlines.active) == 4
             deadlines.expire()
             responses = await asyncio.gather(*requests)
             assert all(response.status_code == 200 and "DEADLINE_EXCEEDED" in response.text
