@@ -51,6 +51,16 @@ Inputs are never silently truncated. Install the separate worker group with
 `uv sync --frozen --only-group gpu`; serving does not install Torch.
 Four artifact tests cover interruption/resume, cache reuse, invalid vectors and corrupt input;
 they use an injected encoder and do not prove a real GPU run.
+GPU execution uses `scripts/kaggle_embedding_bootstrap.py` and
+`scripts/run_gpu_embeddings.py`. The input bundle allowlists source, compressed chunks,
+reports, config and hashed worker requirements. It excludes environment files and unrelated
+workspace paths. A private notebook pins the job SHA256, checks every input file, installs
+the worker in an isolated temporary environment, and requires CUDA. It records GPU/package
+versions, a real-model batch/normalization canary, elapsed time and peak GPU allocation.
+Encoding stops at a three-hour deadline; the notebook session is capped at four hours,
+including installation. Checkpoints/cache are output artifacts, and no Hub/API token is needed.
+The Kaggle connector lacks dataset creation, so the official CLI supplies that operation;
+notebook execution/status use the connected Kaggle tools.
 Actual GPU execution, Qdrant build and Hub publication remain D2/D3 tasks.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
