@@ -137,6 +137,11 @@ against a selected manifest remains part of D4; the helper alone does not attest
 `VerifiedSparseArtifact` now provides a verified-once, thread-safe resource boundary with
 per-call read-only connections and no query-time full-file hash. See [ADR-004](decisions/004-verified-sparse-resource.md)
 for filesystem trust assumptions and actual candidate evidence. FastAPI runtime wiring remains open.
+The command has also packaged the complete actual artifacts into unpromoted v2 candidate
+`94375d81a4d10721cd92285367c3530b9a118c7a62865bd59c8b5ce75e175779`.
+Its manifest/report and a limited read-only retrieval canary are tracked under
+[evidence/releases/historical-serving-v2-01](../evidence/releases/historical-serving-v2-01/README.md).
+See [release retrieval](release-retrieval.md) for the shared adapter and remaining startup/API work.
 Controlled add/update/delete index proof and manifest-bound serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with

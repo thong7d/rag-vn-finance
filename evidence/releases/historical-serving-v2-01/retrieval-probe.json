@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-11-16T09:23:07.049495+00:00",
+  "release_id": "94375d81a4d10721cd92285367c3530b9a118c7a62865bd59c8b5ce75e175779",
+  "manifest_sha256": "7868beb12b56fe55ab7e06fbc62b86443d9f291a710bd6a227729423dd7f0665",
+  "collection": "vn_finance_release_9a30ee0e6fa1184e8d044e8f05723e8e",
+  "exact_count": 51634,
+  "probe_mode": "Recorded GPU passage vector; not a query encoder or retrieval-quality evaluation.",
+  "recorded_chunk_found_in_dense_top5": true,
+  "dense_results": 5,
+  "sparse_results": 30,
+  "hydrated_sources": 5,
+  "degraded": [
+    "rerank"
+  ],
+  "score_kinds": [
+    "rrf"
+  ],
+  "model_provider_calls": 0,
+  "serving_promoted": false,
+  "limits": "Read-only Cloud/SQLite integrity probe. Startup ID-set verification, real encoder/reranker/LLM inference, API wiring, quality/security gates and deployment remain open."
+}
