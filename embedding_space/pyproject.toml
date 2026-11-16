@@ -1,0 +1,12 @@
+[project]
+name = "finance-news-pinned-e5-space"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "gradio==6.30.0",
+  "spaces==0.51.3",
+  "torch==2.8.0",
+  "transformers==5.22.2",
+  "numpy==2.4.6",
+  "huggingface-hub==2.4.0",
+]

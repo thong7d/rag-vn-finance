@@ -4,8 +4,9 @@ Status: decomposition manifest v2, shared prompts, verified sparse resources and
 retrieval adapter are implemented/tested. An actual v2 package and recorded-vector Cloud
 integrity canary are verified; neither is a serving promotion.
 Dense configuration/membership verification is implemented and verified on the actual Cloud
-candidate. Per-request selection, the complete startup factory/encoder attestation and serving
-migration remain open.
+candidate. The strict encoder client contract and a pinned Space source bundle are implemented
+and tested. Public Space publication awaits explicit approval; actual encoder canaries remain
+unverified. Per-request selection, the complete startup factory and serving migration remain open.
 References: CONSTRAINTS.md, tasks/plan.md, ADR-001/003 and the actual receipts under
 evidence/releases/historical-pinned-01.
 
