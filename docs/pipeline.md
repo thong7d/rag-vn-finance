@@ -74,7 +74,20 @@ The connector did not retain dataset attachments, so notebook submission uses th
 A diagnostic isolated an accidentally pinned CPU image; with the GPU image, driver initialization
 and two T4 devices were confirmed. The encoding run uses Python 3.11.17 and the reviewed lock.
 Its completion/vector report must be inspected before full-corpus results are claimed.
-Hub publication, release packaging and serving migration remain open.
+The `publish-sparse` command requires `HF_TOKEN` through environment, verifies the SQLite
+file and embedded corpus/config metadata, and targets a private dataset repository.
+It uploads one content-addressed SQLite path using optimistic parent-commit protection.
+It then downloads the full pinned commit and checks size, SHA256, IDs/count and embedded
+metadata before emitting a local publication receipt. Existing content paths are verified
+and reused rather than overwritten; public repositories are refused without changing visibility.
+
+```text
+python -m rag_release publish-sparse --input .artifacts/sparse/candidate --repo-id YOUR_USER/finance-news-releases --output .artifacts/publication/candidate
+```
+
+Ten fake-Hub boundary tests cover private creation/reuse, checksum and embedded metadata
+mismatches and the CLI; actual remote publication remains separate evidence.
+Release packaging and serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks

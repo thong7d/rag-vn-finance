@@ -7,7 +7,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-from rag_release.chunk_source import iter_verified_chunks, read_chunk_report
+from rag_release.chunk_source import ChunkReport, iter_verified_chunks, read_chunk_report
 from rag_release.io import publish_directory
 from rag_release.manifest import canonical_bytes, canonical_hash, file_sha256
 
@@ -79,6 +79,7 @@ class SparseIndex:
         try:
             metadata = json.loads(self.connection.execute("SELECT value FROM metadata WHERE key='release'").fetchone()[0])
             source = metadata["chunk_report"]
+            self.chunk_report = ChunkReport.model_validate(source)
             count = self.connection.execute("SELECT count(*) FROM chunks").fetchone()[0]
             ids = [row[0] for row in self.connection.execute("SELECT chunk_id FROM chunks ORDER BY chunk_id")]
             if (metadata["schema_version"] != 1 or count != expected_count

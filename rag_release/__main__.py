@@ -53,8 +53,31 @@ def main(argv=None):
     dense.add_argument("--config", type=Path, required=True)
     dense.add_argument("--qdrant-url", required=True)
     dense.add_argument("--output", type=Path, required=True)
+    publish = commands.add_parser("publish-sparse", help="Publish verified SQLite to a private pinned Hub commit")
+    publish.add_argument("--input", type=Path, required=True)
+    publish.add_argument("--repo-id", required=True)
+    publish.add_argument("--output", type=Path, required=True)
+    publish.add_argument("--cache-dir", type=Path, default=Path(".artifacts/hub-cache"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "publish-sparse":
+            import os
+            from functools import partial
+            from huggingface_hub import HfApi, hf_hub_download
+            from huggingface_hub.errors import HfHubHTTPError
+            from rag_release.publication import publish_sparse
+            token = os.environ.get("HF_TOKEN")
+            if not token:
+                raise ValueError("Set HF_TOKEN for private candidate publication")
+            try:
+                report = publish_sparse(
+                    args.input, repo_id=args.repo_id, output=args.output, api=HfApi(token=token),
+                    download_file=partial(hf_hub_download, token=token, cache_dir=args.cache_dir),
+                )
+            except HfHubHTTPError as exc:
+                raise ValueError("Hub operation failed: " + type(exc).__name__) from None
+            print(json.dumps(report, ensure_ascii=True))
+            return 0
         if args.command == "build-dense":
             import os
             from urllib.parse import urlsplit
