@@ -9,6 +9,7 @@
 - Fallback starts a new attempt; never concatenate tokens from different attempts.
 - History retention 30 days; unsigned legacy UUIDs cannot claim existing history.
 - Serving/evaluation share behavior. Fixed canary; doc-level tuning/holdout split; 30 human-reviewed extra cases.
+- User scope decision 2026-11-16: retain corpus 2015–2024; evaluate 138 in-scope QA, preserve the original 150 QA and separately retain 12 QA sourced from 2025. Numerical release gates remain unchanged.
 - AIO and RAGAS reported separately. Evaluator/infrastructure errors never masquerade as quality scores.
 - Release gate: Hit@5 and MRR@5 decline <=0.02 from reproduced baseline; holdout RAGAS faithfulness >=0.90
   and answer relevancy >=0.80. Unknown or incomplete evaluation blocks promotion.

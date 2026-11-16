@@ -76,5 +76,6 @@ evaluation and promotion.
 
 The current source audit contains 9,999 documents, including 677 from 2025. Under the
 original 2015–2024 scope, validation produces 9,322 documents. Twelve of the 150 QA reference
-11 documents from 2025. The tuning/holdout scope requires an explicit decision before E2;
-the original QA and source files remain preserved.
+11 documents from 2025. On 2026-11-16 the user confirmed retaining 2015–2024 and evaluating
+138 in-scope QA, with 12 outside-scope QA preserved separately. See docs/evaluation.md for
+the immutable document-group split and qrel metric contract.

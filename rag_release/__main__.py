@@ -40,8 +40,23 @@ def main(argv=None):
     embed.add_argument("--checkpoint", type=Path, required=True)
     embed.add_argument("--output", type=Path, required=True)
     embed.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
+    split = commands.add_parser("eval-split", help="Version QA scope, doc-group holdout and a fixed tuning canary")
+    split.add_argument("--qa", type=Path, required=True)
+    split.add_argument("--source", type=Path, required=True)
+    split.add_argument("--corpus", type=Path, required=True)
+    split.add_argument("--seed", default="finance-news-eval-v1")
+    split.add_argument("--tuning-fraction", type=float, default=.7)
+    split.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "eval-split":
+            from rag_release.eval_dataset import write_eval_split
+            report = write_eval_split(
+                args.qa, args.source, args.corpus, output=args.output,
+                seed=args.seed, tuning_fraction=args.tuning_fraction,
+            )
+            print(json.dumps(report, ensure_ascii=True))
+            return 0
         if args.command == "validate":
             source_hash = file_sha256(args.input)
             batch = validate_records(load_rows(args.input))

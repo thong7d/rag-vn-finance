@@ -21,7 +21,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 
 ## Week 3: evaluation
 - [ ] E1: Shared serving/evaluation retrieval; per-list RRF and bounded parallel subqueries; degrade and order-invariance tests.
-- [ ] E2: Correct qrels Hit@5/MRR@5/nDCG; doc-group tuning/holdout split of 150 QA; source docs remain indexed.
+- [x] E2: Correct qrels Hit@5/MRR@5/nDCG; doc-group split of 138 in-scope QA, with 12 QA from 2025 preserved separately per user decision 2026-11-16; source docs remain indexed.
 - [ ] E3: Thirty human-reviewed multi-hop/temporal/unanswerable/conflicting/injection examples with review provenance.
 - [ ] E4: Versioned AIO/RAGAS runners; explicit evaluator errors, fixed canary, budget/resume, confidence intervals and release gates.
 - [ ] E5: Serving-release baseline and dense/sparse/hybrid/rerank/decomposition ablations with complete run provenance.
@@ -50,11 +50,12 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- E2 evidence: 20 metric/split/CLI cases pass. Actual immutable split is 94 tuning QA/88 docs and 44 holdout QA/38 docs with zero overlap; all 126 in-scope QA source docs are present in the 9,322-doc SQLite candidate. Twelve 2025 QA remain in excluded.jsonl; the original 150-row QA file is unchanged. docs/evaluation.md records the cutoff and qrel protocol.
 - D2 embedding slice: embed CLI validates input before encoder, resumes content/config-bound cache batches and atomically publishes ordered vectors/IDs/report. Four injected-encoder artifact cases pass; real pinned E5 GPU execution remains unverified.
 - D3 partial evidence: atomic SQLite metadata/FTS5 build and read-only hydration implemented; 11 corruption/reproducibility/CLI cases pass. Actual candidate contains 51,634 chunks and matches the chunk ID hash. Qdrant and pinned Hub publication remain open.
 - E1 partial evidence: independent RED confirmed missing per-list RRF; 25 cases now pass for rank reset, deduplication, exact permutation invariance and deterministic ties. Shared orchestration/serving integration remains open.
 - D2 actual chunk evidence: pinned E5 tokenizer produced 51,634 chunks covering all 9,322 accepted documents, with model-input lengths 53–256 tokens; local candidate hashes are recorded in docs/pipeline.md. No serving promotion.
-- D2 partial evidence: validate/delta/chunk CLI and source-span/content-ID tests are implemented; full Parquet audit found 9,322 valid 2015–2024 documents and 677 rows from 2025. Twelve existing QA reference 11 documents from 2025; scope decision requested before E2. Embedding/build/package, actual index delta proof and publication remain open.
+- D2 partial evidence: validate/delta/chunk CLI and source-span/content-ID tests are implemented; full Parquet audit found 9,322 valid 2015–2024 documents and 677 rows from 2025. Twelve existing QA reference 11 documents from 2025; user confirmed their separate exclusion from the 2015–2024 evaluation on 2026-11-16. Embedding/build/package, actual index delta proof and publication remain open.
 - D1 evidence: 64 focused manifest/cache/checkpoint tests passed after independent RED cache tests. Includes concurrent writers, immutable publication, float32 read/write idempotence, exact input/model fingerprint resume and corruption checks. ADR-001 records the contract; serving/publication migration remains D2–D4.
 - S4 evidence: independent admission RED 6 failed/5 passed; final backend 121 passed, PostgreSQL migration/budget/state 10 passed, Chrome 3 passed, frontend 17 passed/build clean. Tests cover four live streams, busy/guest/IP refusal before provider, atomic budgets and restart persistence, both deadline boundaries, body limits with/without Content-Length, and slots held while cancelled sync work actually drains. Token reservations are conservative accounting units, not measured provider usage/cost.
 - O1 evidence: independent RED 7/7 failed; GREEN 7 HTTP/ASGI lifecycle cases prove commit visibility with independent readers and injected commit faults. Six real state/FK/concurrency/recovery cases passed on PostgreSQL; both migration paths plus schema-drift checks passed; 3 Chrome cases passed after durable storage changes. SQLite fixture now uses independent file connections for concurrency.
