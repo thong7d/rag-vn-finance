@@ -1,0 +1,55 @@
+"""CPU-only deployment observation; never submits an inference endpoint."""
+import json
+import sys
+from datetime import datetime,timezone
+from pathlib import Path
+sys.path.insert(0,str(Path.cwd()))
+from dotenv import dotenv_values
+from gradio_client import Client
+from huggingface_hub import HfApi
+from rag_release.encoder_gateway import EncoderContract
+from rag_release.manifest import ReleaseManifest,canonical_bytes,canonical_hash
+
+root=Path(".local/embedding-space-20261116-v4")
+receipt=json.loads((root/"publication.json").read_text(encoding="utf-8"))
+profile=json.loads((root/"payload-report.json").read_text(encoding="utf-8"))
+manifest=ReleaseManifest.load(".artifacts/releases/historical-serving-v2-01/manifest.json")
+expected=EncoderContract.for_release(
+    manifest,implementation_sha256=canonical_hash({
+        name:profile["files"][name]["sha256"] for name in ["app.py","protocol.py"]
+    }),dependency_lock_sha256=profile["files"]["requirements.txt"]["sha256"],
+)
+token=dotenv_values("backend/.env").get("HF_TOKEN")
+api=HfApi(token=token)
+info=api.space_info("thong7d/e5-embedding-api",timeout=15)
+if info.sha!=receipt["commit_sha"] or info.runtime.raw.get("sha")!=info.sha or info.runtime.raw.get("stage")!="RUNNING":
+    raise ValueError("Exact Space source is not running")
+client=Client("thong7d/e5-embedding-api",token=token,max_workers=1,
+              httpx_kwargs={"timeout":10},verbose=False,analytics_enabled=False)
+try:
+    values={}
+    for endpoint in ["/metadata","/runtime"]:
+        job=client.submit(api_name=endpoint)
+        try:
+            raw=job.result(timeout=15)
+        except BaseException:
+            job.cancel()
+            raise
+        values[endpoint]=json.loads(raw) if isinstance(raw,str) else raw
+finally:
+    client.close()
+observed=EncoderContract.model_validate_json(canonical_bytes(values["/metadata"]))
+if observed!=expected or values["/runtime"].get("dependency_check_passed") is not True:
+    raise ValueError("Source contract or package consistency differs")
+info_after=api.space_info("thong7d/e5-embedding-api",timeout=15)
+if info_after.sha!=info.sha or info_after.runtime.raw.get("sha")!=info.sha:
+    raise ValueError("Space deployment changed during observation")
+report={"schema_version":1,"operation":"observe-encoder-metadata-only",
+        "observed_at":datetime.now(timezone.utc).isoformat(),"space_commit":info.sha,
+        "release_id":manifest.release_id,"contract":observed.model_dump(mode="json"),
+        "runtime":values["/runtime"],"model_provider_calls":0,
+        "limits":"Exact source/metadata and startup pip-check observation only. Latest-source GPU canaries and nonempty legacy validation await additional authorization."}
+out=Path(".artifacts/encoder/pinned-space-20261116-v4")
+out.mkdir(parents=True,exist_ok=True)
+(out/"metadata-only.json").write_bytes(canonical_bytes(report))
+print(json.dumps(report,ensure_ascii=True))

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "operation": "prove-pip-url-hashes",
+  "pip_version": "26.3",
+  "mode": "dry-run, no dependencies, no installation",
+  "platform_added_requirement": "idna>=3",
+  "wheel_requirement": "idna @ https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl#sha256=ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+  "results": {
+    "valid": {
+      "exit_code": 0,
+      "hash_mismatch": false,
+      "log_sha256": "9b7b9237b0205f3002bfe375c149288294566d3d736cce68581bff830262a655"
+    },
+    "invalid": {
+      "exit_code": 1,
+      "hash_mismatch": true,
+      "log_sha256": "c03f2ff65861319204901e3867d88f2cc1786d2d00ff279a2ba4aca07a93ccad"
+    }
+  },
+  "limits": "Tiny-wheel pip hash behavior only; full Linux closure dry-run and actual Space build are separate."
+}

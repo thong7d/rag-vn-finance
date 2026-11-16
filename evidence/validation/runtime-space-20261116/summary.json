@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "counts": {
+    "tests": 514,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python": "3.11.17",
+  "ruff_passed": true,
+  "ruff_command": "ruff check backend rag_release tests/unit tests/integration tests/operational tests/browser tests/support embedding_space scripts/export_space_wheels.py",
+  "command": "python -m pytest -q --tb=short --junitxml=.artifacts/test-reports/backend-runtime-space-legacy-final-20261116.xml",
+  "junit_sha256": "1112f885e0369669e1d9b7ae72a7a5066fa9d497d2986101ea36b575e7c0fc3b",
+  "source_map_sha256": "fed5f407876d63132f1d99ddcef2d8905a143e1f34767ea877891e815a18e052",
+  "base_git_commit": "00d12590e4a6d13ed7ad347a8f9f70ffe9b0f35f",
+  "source_state": "Exact tested worktree bytes; base commit is parent of Space repair increment.",
+  "numeric_encoder_source": "665ddab09efd97000092228fdb9bff1c1a6db137",
+  "current_encoder_source": "d8f6ca947c10d7214b9a555c84c0a5dd35afa317",
+  "current_encoder_numeric_acceptance": "pending additional inference authorization",
+  "authorized_inferences_used": 4,
+  "limits": "Current-source metadata/pip observation, prior-source actual numerical canaries, component runtime composition. Full ASGI/startup/reservation wiring, latest-source numeric acceptance and production quality/SLO/security remain open."
+}

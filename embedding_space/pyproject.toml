@@ -3,10 +3,12 @@ name = "finance-news-pinned-e5-space"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "gradio==6.30.0",
+  "gradio[oauth,mcp]==6.30.0",
   "spaces==0.51.3",
+  "websockets==17.4",
   "torch==2.8.0",
   "transformers==5.22.2",
   "numpy==2.4.6",
-  "huggingface-hub==2.4.0",
+  "huggingface-hub==1.33.0",
+  "datasets==5.0.1",
 ]

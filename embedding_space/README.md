@@ -12,7 +12,9 @@ license: mit
 ---
 
 Pinned multilingual E5 inference. The existing `/encode` endpoint keeps its list output,
-prefix handling, empty-input behavior and unnormalized vectors. Model/tokenizer weights
+prefix handling, empty-input behavior and unit-normalized vectors. The original
+SentenceTransformer model includes a Normalize module; its encode flag alone does not
+describe the final output normalization. Model/tokenizer weights
 are now loaded from the full commit
 `3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3`.
 
@@ -21,9 +23,13 @@ are now loaded from the full commit
 inputs instead of truncating them and returns normalized FP32 vectors with contract and
 input hashes. Both inference endpoints share a serial GPU queue.
 
-The dependency file is exported from this directory's separate uv.lock. The Space SDK and
-ZeroGPU platform may add dependencies; a requirements hash does not attest the complete
-host image. Record actual runtime versions and compare real passage canaries before accepting
+The dependency file selects reviewed Linux x86_64 / CPython 3.12 wheels from this directory's
+separate uv.lock. Each URL carries its reviewed SHA-256 fragment. Global pip hash mode is
+avoided because the Spaces installer adds its own requirements; those additions and Gradio
+OAuth/MCP extras are included in the lock. A requirements hash does not attest the complete
+host image. The platform's datasets package is included in the solved graph; startup requires
+pip check to pass before loading model weights. Runtime metadata reports that check, exact
+package versions and the reviewed source/export hashes. Compare real passage canaries before accepting
 a deployment. Metadata is an operational check, not cryptographic remote attestation.
 
 See https://huggingface.co/docs/hub/spaces-zerogpu and

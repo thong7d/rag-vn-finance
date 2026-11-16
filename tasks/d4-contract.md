@@ -4,12 +4,12 @@ Status: decomposition manifest v2, shared prompts, verified sparse resources and
 retrieval adapter are implemented/tested. An actual v2 package and recorded-vector Cloud
 integrity canary are verified; neither is a serving promotion.
 Dense configuration/membership verification is implemented and verified on the actual Cloud
-candidate. The strict encoder client contract and a pinned Space source bundle are implemented
-and tested. Public Space publication awaits explicit approval; actual encoder canaries remain
-unverified. Immutable model plans now bind prompt fingerprints, captured credentials, declared
-provider settings and conservative reservation arithmetic; both provider engines accept explicit
-plans. Per-request selection, DB reservation wiring, the complete startup factory and serving
-migration remain open.
+candidate. Space source 665ddab09efd97000092228fdb9bff1c1a6db137 passed actual metadata and
+three GPU passage canaries plus a query. Latest source d8f6ca947c10d7214b9a555c84c0a5dd35afa317
+corrects legacy normalization; its metadata/pip check pass, with fresh numerical validation
+awaiting additional authorized inference. Immutable model plans and ReleaseRuntime composition
+are implemented/tested. Per-request selection, DB reservation wiring, the complete startup
+factory and serving migration remain open.
 References: CONSTRAINTS.md, tasks/plan.md, ADR-001/003 and the actual receipts under
 evidence/releases/historical-pinned-01.
 
@@ -20,9 +20,10 @@ evidence/releases/historical-pinned-01.
   read back and verified; Cloud state is complete/green. Legacy remains at 64,197 points.
 - E5 passage vectors bind model/tokenizer commit 3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3,
   float32, masked mean pooling, unit normalization, 1,024 dimensions and explicit prefixes.
-- Existing embedding Space source at 7bb019cc3de9138159d29de8b87d84849711c652 does not pin
-  the model revision and returns unnormalized vectors. Source inspection is not runtime
-  attestation; a metadata contract plus actual vector canary is required before promotion.
+- Former Space source 7bb019cc3de9138159d29de8b87d84849711c652 did not pin the model revision.
+  Correction: its SentenceTransformer model includes a Normalize module, so the false encode
+  flag did not imply unnormalized output. Current d8f6 source preserves unit legacy output;
+  fresh numerical acceptance is pending after four authorized calls were consumed on source 665.
 - The dated Mistral model returned by the account's model catalog is mistral-small-2603;
   legacy mistral-small-2506 was absent. Bounded real inference remains to be verified.
 - Manifest v1 omits explicit decomposition provider/model/temperature/output limits.

@@ -8,6 +8,8 @@ from transformers import AutoModel, AutoTokenizer
 from pathlib import Path
 from importlib.metadata import version
 import platform
+import subprocess
+import sys
 
 from protocol import (
     MAX_LENGTH, MODEL, MODEL_REVISION, contract_for_snapshot, input_fingerprint, prepare_input,
@@ -16,12 +18,17 @@ from protocol import (
 ROOT = Path(__file__).parent
 EXPECTED_PACKAGES = {
     "gradio": "6.30.0", "spaces": "0.51.3", "torch": "2.8.0",
-    "transformers": "5.22.2", "numpy": "2.4.6", "huggingface-hub": "2.4.0",
+    "transformers": "5.22.2", "numpy": "2.4.6", "huggingface-hub": "1.33.0", "datasets": "5.0.1",
 }
 PACKAGE_VERSIONS = {name: version(name) for name in EXPECTED_PACKAGES}
 if any(PACKAGE_VERSIONS[name].split("+", 1)[0] != expected
        for name, expected in EXPECTED_PACKAGES.items()):
     raise RuntimeError("Installed encoder dependencies differ from the reviewed lock")
+DEPENDENCY_CHECK = subprocess.run(
+    [sys.executable, "-m", "pip", "check"], capture_output=True, text=True, timeout=15,
+)
+if DEPENDENCY_CHECK.returncode:
+    raise RuntimeError("Installed Space dependency graph is inconsistent")
 torch.manual_seed(0)
 torch.backends.cuda.matmul.allow_tf32 = False
 torch.backends.cudnn.allow_tf32 = False
@@ -69,6 +76,7 @@ def metadata():
 def runtime_info():
     return {
         "python": platform.python_version(), "packages": dict(PACKAGE_VERSIONS),
+        "dependency_check_passed": DEPENDENCY_CHECK.returncode == 0,
         "torch_cuda_build": torch.version.cuda, "torch_dtype": str(model.dtype),
         "snapshot_revision": snapshot.name,
         "implementation_sha256": CONTRACT["implementation_sha256"],
@@ -88,7 +96,8 @@ def encode_pinned(text: str, kind: str):
 
 
 def encode_text(text: str):
-    # Preserve the previous /encode empty/strip/prefix/unnormalized output behavior.
+    # SentenceTransformer's original modules.json includes Normalize, even when
+    # encode(normalize_embeddings=False) is passed. Preserve that unit output.
     if not text or not text.strip():
         return []
     cleaned = text.strip()
@@ -96,7 +105,7 @@ def encode_text(text: str):
         cleaned = "query: " + cleaned
     batch = tokenizer(cleaned, return_tensors="pt", padding=True,
                       truncation=True, max_length=MAX_LENGTH)
-    return pooled_vector(batch, False)
+    return pooled_vector(batch, True)
 
 
 with gr.Blocks(analytics_enabled=False, title="Pinned multilingual E5") as demo:

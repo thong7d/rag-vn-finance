@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "operation": "publish-space-code",
+  "repo_id": "thong7d/e5-embedding-api",
+  "repo_type": "space",
+  "visibility": "public",
+  "parent_commit": "d704acebdd53c31721056fd5152897c5c962cc94",
+  "commit_sha": "665ddab09efd97000092228fdb9bff1c1a6db137",
+  "files": {
+    "app.py": {
+      "sha256": "8f0a91571ae8feeb9bc226cf00f614a5be34d136ecbe190e2f29f5c62807f7d1",
+      "size_bytes": 5463
+    },
+    "protocol.py": {
+      "sha256": "7a8df231483b0dc2fc6c4ace9e8f9e6203f3f83eb453ff888c32c4bad46106f7",
+      "size_bytes": 1804
+    },
+    "README.md": {
+      "sha256": "88da4053aef68f8df3a262b3d96ea5eb468d40cfd5af39fd0dfcdf2241d53bd8",
+      "size_bytes": 1644
+    },
+    "pyproject.toml": {
+      "sha256": "4dad036203f06affb2bdd0503af52ef42c298ab965483579af886d5bf67483e9",
+      "size_bytes": 303
+    },
+    "uv.lock": {
+      "sha256": "b41706c1e101381671049841e3e9d0eef874877c3d55e44290a5f56bc4eb8fb4",
+      "size_bytes": 215479
+    },
+    "requirements.txt": {
+      "sha256": "ea21b0a87fb68c2a09cc40f973b4f40a12889b37f71e2b9933d66aabac36df2a",
+      "size_bytes": 26204
+    }
+  },
+  "published_at": "2026-11-16T14:09:47.806539+00:00",
+  "limits": "Source upload only; actual Space runtime and numerical canaries remain pending."
+}

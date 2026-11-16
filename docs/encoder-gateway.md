@@ -1,9 +1,11 @@
 # Release encoder gateway
 
-Status: the client contract and refusal paths are implemented, with a reviewed pinned Space
-bundle under embedding_space/. Public publication awaits explicit approval after automatic
-review rejected that upload. Production startup wiring, artifact-derived reference selection
-and real GPU canary acceptance remain open. A passing unit suite does not attest a remote encoder.
+Status: the pinned Space is published and source 665ddab09efd97000092228fdb9bff1c1a6db137
+passed three actual passage canaries plus a query. Its maximum component difference from the
+verified GPU artifact was 3.259629011154175e-7. A later legacy normalization correction is running
+at d8f6ca947c10d7214b9a555c84c0a5dd35afa317; its exact metadata and startup pip check are verified,
+but new-source numerical/legacy validation awaits additional inference authorization.
+Production startup wiring and API runtime selection remain open.
 
 `rag_release.encoder_gateway.VerifiedQueryEncoder` takes a captured manifest, an expected
 `EncoderContract`, two to four distinct passage canaries and an owned-by-caller Gradio client.
@@ -39,8 +41,12 @@ client. An honest service returning incorrect weights/pooling must fail the nume
 
 The existing `OpenRouterEmbeddingAPI` compatibility class continues to use `/encode`. It is not
 accepted as a verified release encoder; FastAPI has not yet migrated to the new resource.
-The inspected public Space at commit 7bb019cc3de9138159d29de8b87d84849711c652 has neither the new
-metadata endpoint nor explicit model revision/normalization guarantees.
+The former Space at commit 7bb019cc3de9138159d29de8b87d84849711c652 had neither a metadata
+endpoint nor an explicit model revision. Correction to the initial inspection: the E5 model's
+modules.json includes Normalize, so SentenceTransformer produced unit vectors even with
+normalize_embeddings=False. The legacy endpoint must preserve that behavior. Six handler
+regressions now cover normalization, prefixes and empty input; real nonempty legacy comparison
+on the corrected source remains pending. See the deployment incident record.
 
 Implementation sources:
 

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "operation": "spaces-injected-dependency-dry-run",
+  "exit_code": 0,
+  "resolved_packages": 98,
+  "all_selected_dependencies_have_url_sha256": true,
+  "requirements_sha256": "8666cb66d90ee4b1d877988886e869e52d6dfb201a6bf83456d351cec21b9b0f",
+  "lock_sha256": "a6ce1a6a298caad06757fe3261b7032c134da4fc56c736cbe3e5f58952396ab2",
+  "raw_log_sha256": "24875879685b717c44ffcd311c1f1cdde960ff35c653b9cbb63934403b04e988",
+  "command": [
+    "uv",
+    "pip",
+    "install",
+    "--dry-run",
+    "--python",
+    ".local/space-dependency-check/Scripts/python.exe",
+    "--python-platform",
+    "x86_64-unknown-linux-gnu",
+    "-r",
+    "embedding_space/requirements.txt",
+    "torch<=2.13.0",
+    "gradio[oauth,mcp]==6.30.0",
+    "uvicorn>=0.14.0",
+    "websockets>=10.4",
+    "spaces==0.51.3"
+  ],
+  "limits": "UV resolver dry run for Linux/Python3.12 with Spaces-injected requirements. No installs/GPU; actual pip build remains required."
+}
