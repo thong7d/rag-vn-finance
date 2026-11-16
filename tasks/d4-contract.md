@@ -6,7 +6,10 @@ integrity canary are verified; neither is a serving promotion.
 Dense configuration/membership verification is implemented and verified on the actual Cloud
 candidate. The strict encoder client contract and a pinned Space source bundle are implemented
 and tested. Public Space publication awaits explicit approval; actual encoder canaries remain
-unverified. Per-request selection, the complete startup factory and serving migration remain open.
+unverified. Immutable model plans now bind prompt fingerprints, captured credentials, declared
+provider settings and conservative reservation arithmetic; both provider engines accept explicit
+plans. Per-request selection, DB reservation wiring, the complete startup factory and serving
+migration remain open.
 References: CONSTRAINTS.md, tasks/plan.md, ADR-001/003 and the actual receipts under
 evidence/releases/historical-pinned-01.
 

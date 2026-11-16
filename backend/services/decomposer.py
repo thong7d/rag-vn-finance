@@ -1,15 +1,12 @@
-"""
-decomposer.py — Query decomposition service using Gemini Flash Lite.
-
-Decomposes complex multi-hop questions into 2-3 independent sub-queries
-for parallel retrieval. Falls back to the original question if decomposition
-fails or the question is already simple.
-"""
+"""Bounded query decomposition using the captured provider configuration."""
 
 import json
 import re
 
 from openai import OpenAI
+from pydantic import SecretStr
+from rag_release.manifest import DecompositionSpec, ProviderSpec
+from rag_release.model_plan import BoundProvider, DecompositionPlan
 
 from core.config import get_settings
 from core.logging import setup_logger
@@ -62,26 +59,53 @@ def _extract_json_array(raw: str) -> str:
     return cleaned.strip()
 
 
-def decompose_query(question: str) -> list[str]:
-    """One bounded provider call; invalid output degrades to the original query."""
+def _legacy_decomposition_plan() -> DecompositionPlan:
+    """Temporary adapter; release-bound calls pass an explicit captured plan."""
     settings = get_settings()
+    secondary = bool(settings.gemini_api_key_2)
+    provider = ProviderSpec(
+        name="Decomposition", provider="google", model="gemma-4-31b-it",
+        key_env="GEMINI_API_KEY_2" if secondary else "GEMINI_API_KEY",
+        timeout_seconds=settings.provider_timeout_seconds,
+    )
+    return DecompositionPlan(
+        provider=BoundProvider(
+            spec=provider, api_key=SecretStr(
+                settings.gemini_api_key_2 if secondary else settings.gemini_api_key or "",
+            ),
+        ),
+        spec=DecompositionSpec(provider=provider, temperature=0.4, max_output_tokens=1024),
+        max_input_bytes=settings.max_input_bytes, max_subqueries=settings.decompose_max_subqueries,
+    )
+
+
+def decompose_query(question: str, *, plan: DecompositionPlan | None = None) -> list[str]:
+    """One bounded provider call; invalid output degrades to the original query."""
+    if not isinstance(question, str) or not question.strip() or len(question) > 4000:
+        raise ValueError("Decomposition needs a bounded nonempty question")
     client = None
     try:
+        plan = plan if plan is not None else _legacy_decomposition_plan()
+        prompt = build_decomposition_prompt(question)
+        if len(prompt.encode("utf-8")) > plan.max_input_bytes:
+            raise ValueError("Decomposition prompt exceeds the release envelope")
         client = OpenAI(
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-            api_key=settings.gemini_api_key_2 or settings.gemini_api_key,
-            timeout=settings.provider_timeout_seconds, max_retries=0,
+            base_url=plan.provider.base_url,
+            api_key=plan.provider.api_key.get_secret_value(),
+            timeout=plan.provider.spec.timeout_seconds, max_retries=0,
         )
         response = client.chat.completions.create(
-            model="gemma-4-31b-it",
-            messages=[{"role": "user", "content": build_decomposition_prompt(question)}],
-            temperature=0.4, max_tokens=1024,
+            model=plan.provider.spec.model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=plan.spec.temperature, max_tokens=plan.spec.max_output_tokens,
         )
         raw = response.choices[0].message.content
-        queries = json.loads(_extract_json_array(raw or ""))
+        if not isinstance(raw, str) or len(raw.encode("utf-8")) > 65536:
+            raise ValueError("Invalid decomposition output size")
+        queries = json.loads(_extract_json_array(raw))
         if not isinstance(queries, list):
             return [question]
-        queries = [item.strip()[:1000] for item in queries[:settings.decompose_max_subqueries]
+        queries = [item.strip()[:1000] for item in queries[:plan.max_subqueries]
                    if isinstance(item, str) and item.strip()]
         logger.info("Decomposition complete sub_query_count=%s", len(queries))
         return queries or [question]

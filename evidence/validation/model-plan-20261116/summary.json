@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "counts": {
+    "tests": 492,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python": "3.11.17",
+  "ruff_passed": true,
+  "ruff_command": "ruff check backend rag_release tests/unit tests/integration tests/operational tests/browser tests/support embedding_space",
+  "command": "python -m pytest -q --tb=short --junitxml=.artifacts/test-reports/backend-model-plan-20261116.xml",
+  "junit_sha256": "011bfb830df388e11f959d6ba98358b589753c3aa559589f4e1dacd80c8f4c14",
+  "source_map_sha256": "f04fa6f7f297612b9632b41a8f7f3a222989275ed88c2cad360cc51f96dd052c",
+  "base_git_commit": "9c2e44381530ef16e0a78a36fe093b4fb9b75c29",
+  "source_state": "Exact tested worktree bytes; base commit identifies parent of this implementation increment.",
+  "limits": "Shared provider execution and immutable model-plan construction, not full ASGI/startup/DB reservation wiring or real model-provider acceptance."
+}

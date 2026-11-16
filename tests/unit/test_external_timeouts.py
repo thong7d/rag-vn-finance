@@ -22,7 +22,7 @@ def test_decomposer_has_no_hidden_retry_closes_client_and_redacts_content(monkey
     monkeypatch.setattr(decomposer, "OpenAI", factory)
     monkeypatch.setattr(decomposer, "get_settings", lambda: SimpleNamespace(
         decompose_max_subqueries=3, gemini_api_key_2=None, gemini_api_key="fake-key",
-        provider_timeout_seconds=8,
+        provider_timeout_seconds=8, max_input_bytes=24000,
     ))
     assert decomposer.decompose_query("private question") == ["private sub-query"]
     assert calls.get("closed") is True and calls.get("max_retries") == 0
