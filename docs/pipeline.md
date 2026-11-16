@@ -11,6 +11,7 @@ python -m rag_release delta --base .artifacts/data/validated/documents.jsonl --b
 python -m rag_release chunk --input .artifacts/data/validated/documents.jsonl --config chunking.json --output .artifacts/chunks/candidate
 python -m rag_release build-sparse --chunks .artifacts/chunks/candidate --config chunking.json --output .artifacts/sparse/candidate
 python -m rag_release embed --chunks .artifacts/chunks/candidate --config chunking.json --cache .artifacts/embedding-cache --checkpoint .artifacts/progress.json --output .artifacts/vectors/candidate --device cuda
+python -m rag_release build-dense --chunks .artifacts/chunks/candidate --vectors .artifacts/vectors/candidate --config chunking.json --qdrant-url http://127.0.0.1:56333 --output .artifacts/dense/candidate
 ```
 
 Validation retains supplied doc_id values and derives missing IDs with the existing
@@ -61,7 +62,19 @@ Encoding stops at a three-hour deadline; the notebook session is capped at four 
 including installation. Checkpoints/cache are output artifacts, and no Hub/API token is needed.
 The Kaggle connector lacks dataset creation, so the official CLI supplies that operation;
 notebook execution/status use the connected Kaggle tools.
-Actual GPU execution, Qdrant build and Hub publication remain D2/D3 tasks.
+The dense builder validates complete vector artifacts, creates an isolated physical collection
+and verifies every uploaded point/vector before marking the candidate complete. It uses
+Dot on unit float32 vectors, requires exact IDs/count and refuses to repair a completed
+but corrupt candidate. Use `QDRANT_BUILD_API_KEY` via environment for remote construction;
+credentials are never CLI arguments or artifact fields. See ADR-002 for the verification contract.
+
+The user authorized the private Kaggle input upload and a free GPU session up to four hours
+on 2026-11-16. Dataset `phamtohng/finance-news-e5-input-20261116`, version 1, is verified private/READY.
+The connector did not retain dataset attachments, so notebook submission uses the CLI too.
+A diagnostic isolated an accidentally pinned CPU image; with the GPU image, driver initialization
+and two T4 devices were confirmed. The encoding run uses Python 3.11.17 and the reviewed lock.
+Its completion/vector report must be inspected before full-corpus results are claimed.
+Hub publication, release packaging and serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks

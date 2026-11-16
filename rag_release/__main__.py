@@ -47,8 +47,39 @@ def main(argv=None):
     split.add_argument("--seed", default="finance-news-eval-v1")
     split.add_argument("--tuning-fraction", type=float, default=.7)
     split.add_argument("--output", type=Path, required=True)
+    dense = commands.add_parser("build-dense", help="Build and verify an isolated immutable Qdrant candidate")
+    dense.add_argument("--chunks", type=Path, required=True)
+    dense.add_argument("--vectors", type=Path, required=True)
+    dense.add_argument("--config", type=Path, required=True)
+    dense.add_argument("--qdrant-url", required=True)
+    dense.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "build-dense":
+            import os
+            from urllib.parse import urlsplit
+            from qdrant_client import QdrantClient
+            from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+            from rag_release.chunk_config import ChunkBuildConfig
+            from rag_release.dense import build_dense
+            target = urlsplit(args.qdrant_url)
+            if (target.scheme not in {"http", "https"} or not target.hostname
+                    or target.username or target.password or target.query or target.fragment):
+                raise ValueError("Use an HTTP(S) Qdrant endpoint without embedded credentials")
+            key = os.environ.get("QDRANT_BUILD_API_KEY")
+            if key and target.scheme != "https" and target.hostname not in {"localhost", "127.0.0.1"}:
+                raise ValueError("Remote Qdrant credentials require HTTPS")
+            settings = ChunkBuildConfig.model_validate_json(args.config.read_bytes())
+            client = QdrantClient(url=args.qdrant_url, api_key=key or None, timeout=30,
+                                  check_compatibility=False)
+            try:
+                report = build_dense(client, args.chunks, args.vectors, config=settings, output=args.output)
+            except (ResponseHandlingException, UnexpectedResponse) as exc:
+                raise ValueError("Qdrant operation failed: " + type(exc).__name__) from None
+            finally:
+                client.close()
+            print(json.dumps(report, ensure_ascii=True))
+            return 0
         if args.command == "eval-split":
             from rag_release.eval_dataset import write_eval_split
             report = write_eval_split(

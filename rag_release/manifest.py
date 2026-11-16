@@ -143,6 +143,7 @@ class HubArtifact(FrozenModel):
 
 
 class QdrantSpec(FrozenModel):
+    distance: Literal["Dot"]
     collection: Annotated[str, StringConstraints(pattern=r"^vn_finance_release_[0-9a-f]{12,64}$")]
     point_count: int = Field(gt=0)
     chunk_ids_sha256: Sha256

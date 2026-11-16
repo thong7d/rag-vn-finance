@@ -29,7 +29,7 @@ def payload():
         "retrieval": {"candidates": 30, "final_k": 5, "rrf_k": 60, "max_subqueries": 3, "parallel_queries": 2},
         "sqlite": {"repo_id": "test/release-index", "revision": "1" * 40, "filename": "release/bm25.db",
                    "sha256": "2" * 64, "size_bytes": 4096},
-        "qdrant": {"collection": "vn_finance_release_0123456789ab", "point_count": 3,
+        "qdrant": {"distance": "Dot", "collection": "vn_finance_release_0123456789ab", "point_count": 3,
                    "chunk_ids_sha256": "3" * 64, "vectors_sha256": "6" * 64},
         "chunk_count": 3,
         "build": {"git_commit": "4" * 40, "lock_sha256": "5" * 64},
@@ -119,3 +119,9 @@ def test_vector_contract_rejects_wrong_shapes_nonfinite_and_zero_vectors(vectors
 def test_vector_contract_validates_before_normalizing():
     result = validate_vectors([[3.0, 4.0]], rows=1, dimensions=2)
     assert result.dtype == np.float32 and np.allclose(result, [[0.6, 0.8]])
+
+def test_manifest_requires_an_explicit_dense_distance_metric():
+    data = payload()
+    data["qdrant"].pop("distance", None)
+    with pytest.raises(ValidationError):
+        ReleaseManifest.create(**data)
