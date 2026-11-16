@@ -21,7 +21,7 @@ from tests.integration.test_sparse_artifact import chunk_source
 from tests.unit.test_release_manifest import payload
 
 
-SERVING_FIELDS = ("sparse", "prompts", "providers", "reranker", "retrieval", "build")
+SERVING_FIELDS = ("sparse", "prompts", "decomposition", "providers", "reranker", "retrieval", "build")
 
 
 def read_report(directory):

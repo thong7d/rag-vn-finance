@@ -123,8 +123,10 @@ See [ADR-003](decisions/003-release-packaging-boundary.md) for its limits.
 python -m rag_release package --chunks .artifacts/chunks/candidate --vectors .artifacts/vectors/candidate --sparse .artifacts/sparse/candidate --dense .artifacts/dense/candidate --publication .artifacts/publication/candidate --config chunking.json --serving-config serving.json --lock-file uv.lock --output .artifacts/releases/candidate
 ```
 
-`serving.json` contains the manifest's `sparse`, `prompts`, `providers`, `reranker`, `retrieval`
-and `build` objects. Credential fields contain only allowlisted environment-variable names;
+`serving.json` contains the manifest's `sparse`, `prompts`, `decomposition`, `providers`,
+`reranker`, `retrieval` and `build` objects. New manifests use schema version 2; decomposition
+requires a provider object, temperature and max_output_tokens (at most 1,024). Existing data
+artifact/report schema versions stay at 1. Credential fields contain only allowlisted environment-variable names;
 unknown fields and credential values are refused. Prompt/provider declarations still need
 verification against actual serving behavior, and quality gates remain separate.
 Controlled add/update/delete index proof and manifest-bound serving migration remain open.

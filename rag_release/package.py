@@ -15,7 +15,7 @@ from rag_release.chunk_source import ChunkReport
 from rag_release.chunking import Chunk
 from rag_release.io import publish_directory
 from rag_release.manifest import (
-    BuildSpec, FrozenModel, PromptSpec, ProviderSpec, QdrantSpec, ReleaseManifest,
+    BuildSpec, DecompositionSpec, FrozenModel, PromptSpec, ProviderSpec, QdrantSpec, ReleaseManifest,
     RerankerSpec, RetrievalSpec, Sha256, SparseSpec, canonical_bytes, canonical_hash,
     file_sha256,
 )
@@ -27,6 +27,7 @@ from rag_release.vector_source import VectorReport, read_vectors
 class ServingConfig(FrozenModel):
     sparse: SparseSpec
     prompts: PromptSpec
+    decomposition: DecompositionSpec
     providers: tuple[ProviderSpec, ...] = Field(min_length=1, max_length=5)
     reranker: RerankerSpec
     retrieval: RetrievalSpec
@@ -124,7 +125,7 @@ def package_release(chunks_directory, vectors_directory, sparse_directory, dense
     except (sqlite3.Error, TypeError, KeyError, json.JSONDecodeError):
         raise ValueError("Invalid SQLite package contents") from None
     release = ReleaseManifest.create(
-        schema_version=1, **serving.model_dump(),
+        schema_version=2, **serving.model_dump(),
         corpus={"sha256": source.corpus_sha256, "document_count": source.documents_indexed,
                 "start_year": 2015, "end_year": 2024},
         chunker=config.chunker, embedding=config.embedding, sqlite=receipt.artifact,

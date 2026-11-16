@@ -11,7 +11,7 @@ from rag_release.manifest import ReleaseManifest, canonical_hash, stage_fingerpr
 
 def payload():
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "corpus": {"sha256": "a" * 64, "document_count": 2, "start_year": 2015, "end_year": 2024},
         "chunker": {"strategy": "sentence_aware", "revision": "b" * 40, "max_tokens": 256,
                     "overlap_tokens": 32, "tokenizer": "intfloat/multilingual-e5-large",
@@ -23,6 +23,10 @@ def payload():
                    "sqlite_tokenizer": "unicode61 remove_diacritics 0", "revision": "d" * 40},
         "prompts": {"generation_sha256": "e" * 64, "decomposition_sha256": "f" * 64,
                     "max_input_bytes": 24000, "max_output_tokens": 1024, "temperature": 0.2},
+        "decomposition": {"provider": {"name": "decompose", "provider": "google",
+                                       "model": "gemma-4-31b-it", "key_env": "GEMINI_API_KEY",
+                                       "timeout_seconds": 8.0},
+                          "temperature": 0.4, "max_output_tokens": 1024},
         "providers": ({"name": "primary", "provider": "google", "model": "pinned-model-id",
                        "key_env": "GEMINI_API_KEY", "timeout_seconds": 8.0},),
         "reranker": {"provider": "cohere", "model": "rerank-multilingual-v3.0", "timeout_seconds": 8.0},

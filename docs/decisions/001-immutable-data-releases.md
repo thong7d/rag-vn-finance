@@ -24,6 +24,13 @@ sparse tokenizer, prompt hashes and generation limits, ordered provider configur
 reranker/retrieval settings, full Hugging Face SQLite commit plus checksum/size, physical
 Qdrant collection/count/ID/vector fingerprints, source commit and dependency lock hash.
 
+As of 2026-11-16, new manifests use schema version 2 and require an explicit decomposition
+provider/model/key reference/timeout, temperature and output-token limit. V1 was never promoted
+and is refused for new serving packages; missing settings are not inferred from process defaults.
+Existing schema-v1 corpus/chunk/vector/dense/publication reports retain their formats and bytes.
+A changed decomposition setting changes release_id. This does not attest provider availability
+or wire the configuration into serving; those remain D4 acceptance work.
+
 Use frozen nested models and tuples rather than mutable dictionaries. Strict validation
 refuses unknown fields and credential/provider mismatches. This follows the limitations of
 [Pydantic model immutability](https://docs.pydantic.dev/latest/concepts/models/#faux-immutability).

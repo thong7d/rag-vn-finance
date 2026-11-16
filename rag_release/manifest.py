@@ -107,6 +107,12 @@ class ProviderSpec(FrozenModel):
         return self
 
 
+class DecompositionSpec(FrozenModel):
+    provider: ProviderSpec
+    temperature: float = Field(ge=0, le=2)
+    max_output_tokens: int = Field(ge=1, le=1024)
+
+
 class RerankerSpec(FrozenModel):
     provider: Literal["cohere"]
     model: Name
@@ -156,12 +162,13 @@ class BuildSpec(FrozenModel):
 
 
 class ReleasePayload(FrozenModel):
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     corpus: CorpusSpec
     chunker: ChunkerSpec
     embedding: EmbeddingSpec
     sparse: SparseSpec
     prompts: PromptSpec
+    decomposition: DecompositionSpec
     providers: tuple[ProviderSpec, ...] = Field(min_length=1, max_length=5)
     reranker: RerankerSpec
     retrieval: RetrievalSpec
