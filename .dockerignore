@@ -1,0 +1,24 @@
+# Only reviewed runtime source and dependency manifests enter the build context.
+**
+!pyproject.toml
+!uv.lock
+!backend/
+!backend/**/
+!backend/*.py
+!backend/**/*.py
+!backend/alembic.ini
+!backend/alembic/script.py.mako
+!rag_release/
+!rag_release/*.py
+
+# Defense in depth if source paths are expanded later.
+**/.env
+**/.env.*
+**/.git/
+**/.aws/
+**/.venv*/
+**/__pycache__/
+**/*.pyc
+**/*recovery-codes*
+**/*.pem
+**/*.key

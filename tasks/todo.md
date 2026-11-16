@@ -46,6 +46,8 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - [ ] P5: Audit every original requirement against current test/build/browser/CI/deployment/evaluation evidence before goal completion.
 
 ## Evidence
+
+- C2 runtime slice: root-context allowlisted multistage image, pinned Python 3.11.18/uv digests and frozen runtime-only venv built locally. Three operational acceptance checks passed against the resolved immutable image ID, including imports, no secret/GPU/dev/global-installer/SUID artifacts, isolated live200/ready503 and cwd-independent Alembic head. Fresh/legacy PostgreSQL migrations and schema drift also passed (2 cases). APT/OpenSSL fixes and vendor-tool removal reduced Scout findings 20 HIGH to 16 HIGH (zero CRITICAL). Security gate still fails; individual pending triage and exact image/report hashes are in docs/runtime-image.md and evidence/security/runtime-20261116. No hosted build, push, deployment or scan waiver.
 - Initial audit: backend Ruff and frontend build pass, one Hook warning; fallback and CRLF defects reproduced.
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
