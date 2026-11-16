@@ -391,3 +391,23 @@ def test_report_swap_and_restore_cannot_attest_different_bytes_than_were_validat
     with pytest.raises(ValueError):
         package(artifacts)
     assert not artifacts.output.exists()
+
+
+@pytest.mark.parametrize("corruption", ["sqlite_tokenizer", "metadata_tokenizer"])
+def test_package_refuses_sparse_tokenizer_drift_even_with_rebound_checksums(artifacts, corruption):
+    database = artifacts.sparse / "index.sqlite"
+    with sqlite3.connect(database) as connection:
+        if corruption == "sqlite_tokenizer":
+            rows = connection.execute("SELECT chunk_id, tokens FROM search").fetchall()
+            connection.execute("DROP TABLE search")
+            connection.execute("CREATE VIRTUAL TABLE search USING fts5(chunk_id UNINDEXED, tokens, tokenize='unicode61 remove_diacritics 2')")
+            connection.executemany("INSERT INTO search VALUES (?, ?)", rows)
+        else:
+            raw = connection.execute("SELECT value FROM metadata WHERE key='release'").fetchone()[0]
+            metadata = json.loads(raw)
+            metadata["sparse_tokenizer"] = "whitespace_vi_v2"
+            connection.execute("UPDATE metadata SET value = ? WHERE key='release'", (json.dumps(metadata),))
+    refresh_sqlite_receipt(artifacts)
+    with pytest.raises(ValueError):
+        package(artifacts)
+    assert not artifacts.output.exists()

@@ -112,8 +112,11 @@ all cross-artifact bindings and the actual lock bytes, then atomically writes `m
 and `report.json`. The report hashes the exact small source-report bytes, with an explicit
 check against swapping/restoring reports during validation. Different output cannot overwrite
 a completed package; identical inputs reuse byte-identical files. Packaging performs no remote
-writes or promotion. Forty-five independent/regression cases cover the CLI, real SQLite data,
+writes or promotion. Forty-seven independent/regression cases cover the CLI, real SQLite data,
 rebound-checksum corruption, mixed reports, lock mismatch, ABA reads and atomic output failure.
+The shared SQLite reader also checks the actual FTS5 DDL and embedded sparse-tokenizer identity,
+so recomputing outer checksums cannot disguise a different tokenizer. The original full candidate
+was reopened with this guard and its search/hydration verified; no artifact bytes were changed.
 See [ADR-003](decisions/003-release-packaging-boundary.md) for its limits.
 
 ```text

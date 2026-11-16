@@ -12,6 +12,11 @@ from rag_release.io import publish_directory
 from rag_release.manifest import canonical_bytes, canonical_hash, file_sha256
 
 
+_SPARSE_TOKENIZER = "whitespace_vi_v1"
+_SEARCH_SCHEMA_SQL = ("CREATE VIRTUAL TABLE search USING fts5(chunk_id UNINDEXED, tokens, "
+                      "tokenize='unicode61 remove_diacritics 0')")
+
+
 def tokenize_vi(text: str) -> list[str]:
     text = unicodedata.normalize("NFC", text).lower()
     return [word for word in re.sub(r"[^\w\s]", " ", text).split() if len(word) > 1]
@@ -30,9 +35,9 @@ def build_sparse(chunks_directory, *, config, output: Path) -> dict:
             connection.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             connection.execute("CREATE TABLE chunks (chunk_id TEXT PRIMARY KEY, doc_id TEXT NOT NULL, payload TEXT NOT NULL)")
             connection.execute("CREATE INDEX chunks_doc_id ON chunks(doc_id)")
-            connection.execute("CREATE VIRTUAL TABLE search USING fts5(chunk_id UNINDEXED, tokens, tokenize='unicode61 remove_diacritics 0')")
+            connection.execute(_SEARCH_SCHEMA_SQL)
             metadata = {"schema_version": 1, "chunk_report": source.model_dump(mode="json"),
-                        "sparse_tokenizer": "whitespace_vi_v1", "sqlite_version": sqlite3.sqlite_version}
+                        "sparse_tokenizer": _SPARSE_TOKENIZER, "sqlite_version": sqlite3.sqlite_version}
             connection.execute("INSERT INTO metadata VALUES ('release', ?)", (canonical_bytes(metadata).decode(),))
             for chunk in iter_verified_chunks(chunks_directory, config, source):
                 connection.execute("INSERT INTO chunks VALUES (?, ?, ?)", (
@@ -78,6 +83,10 @@ class SparseIndex:
         self.connection = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
             metadata = json.loads(self.connection.execute("SELECT value FROM metadata WHERE key='release'").fetchone()[0])
+            schema = self.connection.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='search'").fetchone()
+            if (not isinstance(metadata, dict) or metadata.get("sparse_tokenizer") != _SPARSE_TOKENIZER
+                    or schema != (_SEARCH_SCHEMA_SQL,)):
+                raise ValueError("SQLite sparse tokenizer or schema mismatch")
             source = metadata["chunk_report"]
             self.chunk_report = ChunkReport.model_validate(source)
             count = self.connection.execute("SELECT count(*) FROM chunks").fetchone()[0]
