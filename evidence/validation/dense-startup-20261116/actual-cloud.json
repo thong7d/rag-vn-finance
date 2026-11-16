@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-11-16T09:46:20.715622+00:00",
+  "manifest_release_id": "94375d81a4d10721cd92285367c3530b9a118c7a62865bd59c8b5ce75e175779",
+  "manifest_source_commit": "17dbe542aa46b60cf1ca7d088501f9a5fba3cfeb",
+  "verifier_base_commit": "d10c1a60c9b323486d78892fbe214bde324ca951",
+  "verifier_sha256": "ed6b3171f610ee2af5eb7298138b58a9c56fe73b9521ede9020ca662528d6660",
+  "collection": "vn_finance_release_9a30ee0e6fa1184e8d044e8f05723e8e",
+  "point_count": 51634,
+  "chunk_ids_sha256": "ff6fb928d2faf2392d162f7fb64b1ebac7443e5106b5dea20d5661603045b032",
+  "artifact_fingerprint": "9a30ee0e6fa1184e8d044e8f05723e8e51be5828ce2f6ff61e64d486ec7e24fd",
+  "elapsed_seconds_including_sqlite_verification": 37.78199999999924,
+  "batch_size": 500,
+  "scan_payload_fields": [
+    "chunk_id",
+    "doc_id"
+  ],
+  "observed_datatype": "default float32",
+  "vectors_requested": false,
+  "article_text_requested": false,
+  "model_provider_calls": 0,
+  "serving_promoted": false,
+  "limits": "Read-only data-resource startup verification, not full vector revalidation, image/source attestation, encoder verification, FastAPI wiring or production acceptance."
+}

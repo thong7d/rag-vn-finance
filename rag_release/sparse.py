@@ -106,6 +106,17 @@ class _SparseQueries:
         payloads = {identifier: json.loads(value) for identifier, value in rows}
         return {identifier: payloads[identifier] for identifier in identifiers if identifier in payloads}
 
+    def document_ids(self, chunk_ids: list[str]) -> dict[str, str]:
+        identifiers = list(dict.fromkeys(chunk_ids))
+        if len(identifiers) > 100:
+            raise ValueError("Membership lookup is limited to 100 IDs")
+        if not identifiers:
+            return {}
+        placeholders = ",".join("?" for _ in identifiers)
+        return dict(self.connection.execute(
+            f"SELECT chunk_id, doc_id FROM chunks WHERE chunk_id IN ({placeholders})", identifiers,
+        ).fetchall())
+
     def close(self):
         self.connection.close()
 
@@ -206,3 +217,6 @@ class VerifiedSparseArtifact:
 
     def hydrate(self, chunk_ids: list[str]) -> dict[str, dict]:
         return self._read("hydrate", chunk_ids)
+
+    def document_ids(self, chunk_ids: list[str]) -> dict[str, str]:
+        return self._read("document_ids", chunk_ids)

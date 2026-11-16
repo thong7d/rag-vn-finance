@@ -1,7 +1,7 @@
 # Release-bound retrieval adapter
 
-ReleaseRetriever captures one frozen manifest and a VerifiedSparseArtifact bound to that exact
-release. It uses the physical Qdrant collection and passes the captured embedding/reranker specs
+ReleaseRetriever captures one frozen manifest plus VerifiedSparseArtifact and
+VerifiedDenseCollection resources bound to that exact release. It uses the physical Qdrant collection and passes the captured embedding/reranker specs
 to explicit client interfaces. Its async retrieve method uses the existing collect_rank_lists
 and RRF implementation for both serving and evaluation consumers.
 
@@ -20,11 +20,14 @@ retries are disabled and its per-call client is closed. Credentials are SecretSt
 from repr; they never enter source DTOs or manifests. Real provider inference remains unverified.
 
 The adapter does not attest an encoder's weights merely because a callback accepts a spec.
-The startup factory must still verify encoder metadata/canaries and Qdrant configuration/count/
-ID-set/completed provenance before selecting resources. Client references must remain owned by
+The dense resource constructor now verifies physical Qdrant configuration, exact count,
+ID/doc membership and completed provenance without article/vector preload (ADR-005).
+The startup factory must still verify encoder metadata/canaries and own the complete lifecycle
+before selecting these resources. Client references must remain owned by
 the runtime until all tracked request work drains. Actual FastAPI request snapshotting, generation
 and decomposition settings, startup verification and frontend score-kind rendering remain D4 work.
 The existing API still uses the legacy path; this module is not a promotion or deployment.
 
-Twenty-two focused contract/provider tests pass; the full local suite has 405 passing cases.
+The focused startup/retriever set has 39 passing cases, alongside the provider-boundary tests;
+the full current local suite has 425 passing cases.
 These local tests do not establish real-model quality, hosted CI or a production security waiver.

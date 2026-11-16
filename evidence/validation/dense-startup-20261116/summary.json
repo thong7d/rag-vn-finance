@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "counts": {
+    "tests": 425,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python": "3.11.17",
+  "ruff_passed": true,
+  "command": "python -m pytest -q --tb=short --junitxml=.artifacts/test-reports/backend-dense-startup-20261116.xml",
+  "junit_sha256": "60d0217a960bb58ec09a02f227174654d34fc8f454c5458ad5f7fbee1c097340",
+  "source_map_sha256": "c6bb1b487d6346a9883b40695c9fe3cab13608ce787c7bd154c7970d1c564021",
+  "base_git_commit": "d10c1a60c9b323486d78892fbe214bde324ca951",
+  "source_state": "Exact tested worktree bytes; base commit identifies parent of the implementation increment.",
+  "limits": "Data resource startup proof, not encoder/image attestation, full vector revalidation, FastAPI wiring, quality/SLO or production security acceptance."
+}

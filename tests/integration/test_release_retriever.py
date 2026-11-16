@@ -9,6 +9,8 @@ import numpy as np
 import pytest
 
 from rag_release.dense import point_id
+from rag_release.dense_resource import VerifiedDenseCollection
+from tests.integration.test_dense_resource import MetadataClient
 from rag_release.manifest import ReleaseManifest
 from rag_release.serving_retrieval import ReleaseRetriever
 from rag_release.sparse import VerifiedSparseArtifact
@@ -18,6 +20,10 @@ from tests.integration.test_verified_sparse_resource import resource_source as r
 @pytest.fixture
 def adapter(resource_source):
     path, manifest, _ = resource_source
+    resource = VerifiedSparseArtifact(path, manifest=manifest)
+    data = manifest.model_dump(exclude={"release_id"})
+    data["qdrant"]["collection"] = MetadataClient(resource).name
+    manifest = ReleaseManifest.create(**data)
     resource = VerifiedSparseArtifact(path, manifest=manifest)
     with sqlite3.connect(path) as connection:
         ids = [
@@ -35,8 +41,12 @@ def adapter(resource_source):
         for i, cid in enumerate(ids)
     ]
 
-    class Client:
+    class Client(MetadataClient):
+        fail = False
+
         def query_points(self, **kwargs):
+            if self.fail:
+                raise RuntimeError("dense unavailable")
             calls.append(kwargs)
             return SimpleNamespace(points=points)
 
@@ -51,10 +61,14 @@ def adapter(resource_source):
         assert texts and query.strip()
         return [(i, 0.8 - i * 0.1) for i in reversed(range(min(top_n, len(texts))))]
 
+    client = Client(resource)
+    verified = VerifiedDenseCollection(client, sparse=resource)
     value = ReleaseRetriever(
-        manifest=manifest, sparse=resource, qdrant=Client(), encode_query=encode, rerank=rerank
+        manifest=manifest, sparse=resource, qdrant=verified, encode_query=encode, rerank=rerank
     )
-    return SimpleNamespace(value=value, manifest=manifest, ids=ids, points=points, calls=calls)
+    return SimpleNamespace(
+        value=value, manifest=manifest, ids=ids, points=points, calls=calls, client=client
+    )
 
 
 def test_dense_uses_the_physical_release_and_checks_payload_against_sqlite(adapter):
@@ -157,13 +171,15 @@ def test_empty_rankings_skip_reranker_and_cancellation_is_not_degradation(adapte
 
 @pytest.mark.asyncio
 async def test_shared_orchestration_reports_dense_degradation_without_mixing_settings(adapter):
-    class FailedClient:
-        def query_points(self, **_kwargs):
-            raise RuntimeError("dense unavailable")
-
-    value = replace(adapter.value, qdrant=FailedClient())
+    adapter.client.fail = True
+    value = adapter.value
     result = await value.retrieve("HPG", ["HPG", "HPG"], run_sync=asyncio.to_thread)
     assert "dense" in result.degraded
     assert result.sources and all(
         s.release_id == adapter.manifest.release_id for s in result.sources
     )
+
+
+def test_unverified_dense_client_cannot_enter_release_retriever(adapter):
+    with pytest.raises(ValueError):
+        replace(adapter.value, qdrant=object())

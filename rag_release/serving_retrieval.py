@@ -8,6 +8,7 @@ import numpy as np
 
 from rag_release.chunking import Chunk
 from rag_release.dense import point_id
+from rag_release.dense_resource import VerifiedDenseCollection
 from rag_release.manifest import (
     EmbeddingSpec, FrozenModel, ReleaseManifest, RerankerSpec, Sha256, canonical_bytes, canonical_hash,
 )
@@ -53,12 +54,14 @@ def _question(query):
 class ReleaseRetriever:
     manifest: ReleaseManifest
     sparse: VerifiedSparseArtifact
-    qdrant: object
+    qdrant: VerifiedDenseCollection
     encode_query: QueryEncoder
     rerank: Reranker
 
     def __post_init__(self):
-        if self.sparse.manifest != self.manifest:
+        if (self.sparse.manifest != self.manifest
+                or not isinstance(self.qdrant, VerifiedDenseCollection)
+                or self.qdrant.manifest != self.manifest):
             raise ValueError("Retrieval resources belong to different releases")
 
     def _limit(self, value):
