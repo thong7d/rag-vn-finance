@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- D2 embedding slice: embed CLI validates input before encoder, resumes content/config-bound cache batches and atomically publishes ordered vectors/IDs/report. Four injected-encoder artifact cases pass; real pinned E5 GPU execution remains unverified.
 - D3 partial evidence: atomic SQLite metadata/FTS5 build and read-only hydration implemented; 11 corruption/reproducibility/CLI cases pass. Actual candidate contains 51,634 chunks and matches the chunk ID hash. Qdrant and pinned Hub publication remain open.
 - E1 partial evidence: independent RED confirmed missing per-list RRF; 25 cases now pass for rank reset, deduplication, exact permutation invariance and deterministic ties. Shared orchestration/serving integration remains open.
 - D2 actual chunk evidence: pinned E5 tokenizer produced 51,634 chunks covering all 9,322 accepted documents, with model-input lengths 53–256 tokens; local candidate hashes are recorded in docs/pipeline.md. No serving promotion.

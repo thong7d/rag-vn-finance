@@ -10,6 +10,7 @@ python -m rag_release validate --input pipeline/data/processed/cleaned.parquet -
 python -m rag_release delta --base .artifacts/data/validated/documents.jsonl --batch delta.json --output .artifacts/data/delta
 python -m rag_release chunk --input .artifacts/data/validated/documents.jsonl --config chunking.json --output .artifacts/chunks/candidate
 python -m rag_release build-sparse --chunks .artifacts/chunks/candidate --config chunking.json --output .artifacts/sparse/candidate
+python -m rag_release embed --chunks .artifacts/chunks/candidate --config chunking.json --cache .artifacts/embedding-cache --checkpoint .artifacts/progress.json --output .artifacts/vectors/candidate --device cuda
 ```
 
 Validation retains supplied doc_id values and derives missing IDs with the existing
@@ -42,7 +43,15 @@ FTS tokens and uses [FTS5 BM25](https://www.sqlite.org/fts5.html#the_bm25_functi
 with `unicode61 remove_diacritics 0`. Input file hashes, per-chunk content IDs, canonical
 ordering, contiguous chunk indices and aggregate counts are checked before atomic publication.
 The read-only reader checks the file hash/count/ID set and hydrates only requested IDs.
-Actual embedding, Qdrant build and Hub publication remain D2/D3 tasks.
+The embed command validates all chunk records before loading the encoder, resumes verified
+batches and atomically publishes `vectors.npy`, ordered chunk IDs and a provenance report.
+It uses the pinned E5 model in float32, masked mean pooling and unit normalization from the
+[official model example](https://huggingface.co/intfloat/multilingual-e5-large#usage).
+Inputs are never silently truncated. Install the separate worker group with
+`uv sync --frozen --only-group gpu`; serving does not install Torch.
+Four artifact tests cover interruption/resume, cache reuse, invalid vectors and corrupt input;
+they use an injected encoder and do not prove a real GPU run.
+Actual GPU execution, Qdrant build and Hub publication remain D2/D3 tasks.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks

@@ -33,6 +33,13 @@ def main(argv=None):
     sparse.add_argument("--chunks", type=Path, required=True)
     sparse.add_argument("--config", type=Path, required=True)
     sparse.add_argument("--output", type=Path, required=True)
+    embed = commands.add_parser("embed", help="Encode pinned chunks with checkpoint/cache resume")
+    embed.add_argument("--chunks", type=Path, required=True)
+    embed.add_argument("--config", type=Path, required=True)
+    embed.add_argument("--cache", type=Path, required=True)
+    embed.add_argument("--checkpoint", type=Path, required=True)
+    embed.add_argument("--output", type=Path, required=True)
+    embed.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
@@ -58,6 +65,16 @@ def main(argv=None):
             batch = ValidatedCorpus(documents, (), corpus_fingerprint(documents))
             provenance = {"operation": "delta", "base_sha256": validated.fingerprint,
                           "input_sha256": file_sha256(args.batch)}
+        elif args.command == "embed":
+            from rag_release.chunk_config import ChunkBuildConfig
+            from rag_release.embedding import embed_chunks
+            settings = ChunkBuildConfig.model_validate_json(args.config.read_bytes())
+            report = embed_chunks(
+                args.chunks, config=settings, cache_directory=args.cache,
+                checkpoint_path=args.checkpoint, output=args.output, device=args.device,
+            )
+            print(json.dumps(report, ensure_ascii=True))
+            return 0
         elif args.command == "build-sparse":
             from rag_release.chunk_config import ChunkBuildConfig
             from rag_release.sparse import build_sparse
