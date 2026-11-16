@@ -25,6 +25,10 @@ COPY pyproject.toml uv.lock ./
 COPY backend ./backend
 COPY rag_release ./rag_release
 ARG VCS_REF=""
+# A failed/missing source identity must fail the image build. No deployment
+# manifest or credential enters this metadata; the lock hash is computed here.
+RUN python -m rag_release.build_identity --git-commit "$VCS_REF" \
+    --lock /app/uv.lock --output /app/build-info.json
 LABEL org.opencontainers.image.source="https://github.com/thong7d/rag-vn-finance" \
       org.opencontainers.image.revision="$VCS_REF"
 USER appuser

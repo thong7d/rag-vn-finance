@@ -24,6 +24,8 @@ import platform
 modules = (
     "main", "core", "services", "routers.ask", "services.retrieval",
     "rag_release", "rag_release.ranking", "rag_release.retrieval",
+    "rag_release.build_identity", "services.encoder_http", "services.release_startup",
+    "services.release_deployment", "services.release_runtime",
 )
 missing_imports = []
 for module in modules:

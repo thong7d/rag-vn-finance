@@ -5,12 +5,17 @@ Build from the repository root. The example uses POSIX shell syntax; in PowerShe
 without the inline environment assignment.
 
 ```text
-docker build --file backend/Dockerfile --tag finance-news-runtime:candidate .
+docker build --file backend/Dockerfile --build-arg VCS_REF=<full-source-commit> --tag finance-news-runtime:candidate .
 RUNTIME_IMAGE=finance-news-runtime:candidate python -m pytest tests/operational/test_runtime_image.py -q
 docker run --rm --network=none finance-news-runtime:candidate alembic -c /app/backend/alembic.ini heads
 docker scout sbom --format spdx --output sbom.spdx.json local://IMAGE_ID
 docker scout cves --only-severity critical,high --exit-code --format sarif --output cves.sarif.json local://IMAGE_ID
 ```
+
+The build now requires `VCS_REF` to be the full committed source SHA and generates a
+root-owned read-only `/app/build-info.json` with the actual packaged lock hash. See
+[image build identity](image-build-identity.md). This declared record does not replace
+registry/CI provenance or security acceptance.
 
 The root `.dockerignore` allowlists runtime Python source, Alembic configuration/template and
 `pyproject.toml`/`uv.lock`. Real `.env` files, corpus/evaluation data, Git metadata, credential

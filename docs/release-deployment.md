@@ -2,8 +2,8 @@
 
 `services.release_deployment.load_runtime_config` is an offline boundary between deployment
 inputs and `RuntimeInitializer`. It validates configuration before network I/O, storage writes
-or application readiness. The loader is implemented and tested; the image metadata producer
-and FastAPI lifecycle/request cutover remain required.
+or application readiness. The loader and [image metadata producer](image-build-identity.md) are implemented and tested;
+FastAPI lifecycle/request cutover and complete image/release acceptance remain required.
 
 The caller supplies a deployment JSON path, its expected SHA-256, an independently obtained
 `BuildSpec`, and an external credential mapping. The image build identity must come from trusted
