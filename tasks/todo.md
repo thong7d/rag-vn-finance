@@ -50,6 +50,7 @@ A checked item requires authoritative evidence. Preserve the full approved objec
 - Existing QA: 150 questions from 137 source documents.
 - Existing .venv references another machine; preserve it and use .venv-platform.
 
+- P3 partial evidence: README now distinguishes candidate/serving status and historical CSV means, corrects the 9,322-document corpus scope, and removes unsupported quality/latency/deployment claims. Full before/after benchmarks, measured costs, runbooks and demo remain open.
 - E2 evidence: 20 metric/split/CLI cases pass. Actual immutable split is 94 tuning QA/88 docs and 44 holdout QA/38 docs with zero overlap; all 126 in-scope QA source docs are present in the 9,322-doc SQLite candidate. Twelve 2025 QA remain in excluded.jsonl; the original 150-row QA file is unchanged. docs/evaluation.md records the cutoff and qrel protocol.
 - D2 embedding slice: embed CLI validates input before encoder, resumes content/config-bound cache batches and atomically publishes ordered vectors/IDs/report. Four injected-encoder artifact cases pass; real pinned E5 GPU execution remains unverified.
 - D3 dense slice: ordered vector artifact validation, isolated Qdrant candidate build and CLI implemented. All points/vectors are read back and compared before complete; completed corrupt candidates refuse repair. Real Docker Qdrant tests cover interruption/resume, stale approximate count and corrupt data. Full-corpus GPU results and Hub publication remain pending.
