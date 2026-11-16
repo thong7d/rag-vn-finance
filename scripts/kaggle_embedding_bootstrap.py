@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import venv
+import sys
 import zipfile
 
 # Substitute reviewed hashes in the submitted notebook; never substitute credentials.
@@ -87,10 +87,22 @@ def main():
     work = Path("/tmp/finance-embedding-source")
     data = stage_input(source, work, expected_job=JOB_SHA256, expanded_source=EXPANDED_SOURCE_SHA256)
     environment = Path("/tmp/finance-embedding-env")
-    venv.EnvBuilder(with_pip=True).create(environment)
+    # Kaggle's host image currently uses Python 3.13; the reviewed runtime lock targets 3.11.
+    uv_root = Path("/tmp/finance-embedding-uv")
+    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", str(uv_root),
+                    "uv==0.13.1"], check=True, timeout=180)
+    uv = str(uv_root / "bin" / "uv")
+    subprocess.run([uv, "venv", "--python", "3.11.17", str(environment)], check=True, timeout=300)
     python = str(environment / "bin" / "python")
-    subprocess.run([python, "-m", "pip", "install", "--quiet", "--require-hashes", "--only-binary=:all:",
-                    "-r", str(source / "requirements.txt")], check=True, timeout=2400)
+    version = subprocess.check_output([python, "--version"], text=True).strip()
+    if version != "Python 3.11.17":
+        raise ValueError("Worker interpreter does not match the reviewed Python version")
+    subprocess.run([uv, "pip", "sync", "--python", python, "--require-hashes", "--only-binary=:all:",
+                    str(source / "requirements.txt")], check=True, timeout=2400)
+    Path("/kaggle/working/bootstrap.json").write_text(json.dumps({
+        "python": version, "uv": "0.13.1", "input_job_sha256": JOB_SHA256,
+        "requirements_sha256": digest(source / "requirements.txt"),
+    }))
     task_env = os.environ.copy()
     task_env.update(HF_HOME="/tmp/finance-embedding-hf", TOKENIZERS_PARALLELISM="false",
                     PYTHONUNBUFFERED="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
