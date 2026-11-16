@@ -28,12 +28,15 @@ The new `rag_release` pipeline provides:
 - Isolated Qdrant candidates with exact count, ID/payload and full vector verification.
 - A frozen release manifest binding data, encoder, prompts, provider order and physical artifacts.
 
-The full-corpus GPU workload is being verified separately. Release packaging, pinned Hub
-publication and manifest-bound serving remain open; the serving adapter still uses its
-legacy index-loading path until that migration is complete.
+The full-corpus E5 GPU run, pinned private Hub SQLite publication and isolated Qdrant Cloud
+candidate have been verified. The package CLI validates cross-artifact provenance and emits
+an immutable manifest. Controlled index delta proof and manifest-bound serving remain open;
+the active serving adapter still uses its legacy index-loading path.
 See [pipeline commands and build hashes](docs/pipeline.md),
 [ADR-001](docs/decisions/001-immutable-data-releases.md) and
-[ADR-002](docs/decisions/002-dense-candidate-verification.md).
+[ADR-002](docs/decisions/002-dense-candidate-verification.md),
+[package boundary](docs/decisions/003-release-packaging-boundary.md) and
+[raw candidate evidence](evidence/releases/historical-pinned-01/README.md).
 
 ## Serving guarantees implemented on this branch
 
@@ -121,7 +124,7 @@ Production needs a same-origin proxy and the production security settings from t
 
 ## Validation
 
-Local evidence on 2026-11-16: **305 backend tests passed** and **9 isolated Qdrant server/CLI
+Local evidence on 2026-11-16: **350 backend tests passed** and **9 isolated Qdrant server/CLI
 cases passed**. These do not establish hosted CI or production deployment success.
 
 ```text

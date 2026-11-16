@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-11-16T08:06:27.244550+00:00",
+  "endpoint": "https://d1d2027a-bae8-4046-b6de-962ca5be0c23.eu-west-2-0.aws.cloud.qdrant.io",
+  "collection": "vn_finance_release_9a30ee0e6fa1184e8d044e8f05723e8e",
+  "exact_count": 51634,
+  "metadata_state": "complete",
+  "status": "green",
+  "artifact_fingerprint": "9a30ee0e6fa1184e8d044e8f05723e8e51be5828ce2f6ff61e64d486ec7e24fd",
+  "dense_report_sha256": "ae9d7d07fd282b7690fa39a85a462b9ac813c5fa502a524dab62c6b383546e2a",
+  "legacy_collection": "vn_finance_sentence_aware",
+  "legacy_exact_count": 64197,
+  "serving_promoted": false,
+  "full_vector_readback_completed_by": "rag_release.dense.build_dense"
+}

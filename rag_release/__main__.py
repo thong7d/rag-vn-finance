@@ -58,8 +58,22 @@ def main(argv=None):
     publish.add_argument("--repo-id", required=True)
     publish.add_argument("--output", type=Path, required=True)
     publish.add_argument("--cache-dir", type=Path, default=Path(".artifacts/hub-cache"))
+    package = commands.add_parser("package", help="Package verified artifacts into an immutable serving manifest")
+    for name in ("chunks", "vectors", "sparse", "dense", "publication", "config", "serving-config", "lock-file", "output"):
+        package.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "package":
+            from rag_release.chunk_config import ChunkBuildConfig
+            from rag_release.package import ServingConfig, package_release
+            config = ChunkBuildConfig.model_validate_json(args.config.read_bytes())
+            serving = ServingConfig.model_validate_json(args.serving_config.read_bytes())
+            release = package_release(
+                args.chunks, args.vectors, args.sparse, args.dense, args.publication,
+                config=config, serving=serving, lock_file=args.lock_file, output=args.output,
+            )
+            print(release.model_dump_json())
+            return 0
         if args.command == "publish-sparse":
             import os
             from functools import partial

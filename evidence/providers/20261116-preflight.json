@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "scope": "Read-only provider/model preflight; no inference, deployment or credential values.",
+  "generation": {
+    "google": {
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta/models",
+      "status": 200,
+      "observed_serving_model_ids": [
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemma-4-31b-it"
+      ]
+    },
+    "mistral": {
+      "endpoint": "https://api.mistral.ai/v1/models",
+      "status": 200,
+      "observed_dated_small_model": "mistral-small-2603",
+      "legacy_configured_model_not_in_returned_small_models": "mistral-small-2506",
+      "inference_verified": false
+    }
+  },
+  "embedding_space": {
+    "repo": "thong7d/e5-embedding-api",
+    "revision": "7bb019cc3de9138159d29de8b87d84849711c652",
+    "private": false,
+    "source_inspected": "app.py",
+    "constructor": "SentenceTransformer",
+    "explicit_model_revision": false,
+    "encode_normalize_embeddings": false,
+    "accepted_prefixes": [
+      "query: ",
+      "passage: "
+    ],
+    "otherwise_adds_query_prefix": true,
+    "gpu_decorator_seconds": 10,
+    "release_metadata_handshake_verified": false
+  },
+  "next_steps": [
+    "Verify a declared dated Mistral model by actual bounded inference before release acceptance.",
+    "Pin and expose the actual E5 model/tokenizer/revision/pooling/normalization contract; verify against the GPU artifact before D4 promotion.",
+    "Preserve existing endpoint compatibility while adding a versioned embedding contract; current source inspection is not runtime attestation."
+  ]
+}

@@ -80,9 +80,13 @@ The vector SHA256 is `b3abe662464c7c517d0b479806f9e8d86617cbfb121d28927852f7a3b7
 No GPU allocation remains reserved. Small raw reports are tracked in
 [evidence/releases/historical-pinned-01](../evidence/releases/historical-pinned-01/README.md).
 The full local Qdrant candidate contains 51,634 points and all IDs, document IDs and vectors
-were read back and checked. Its physical collection is
-`vn_finance_release_9a30ee0e6fa1184e8d044e8f05723e8e`. This is local evidence; it does not
-establish a published cloud candidate or serving promotion.
+were read back and checked. After explicit authorization for the exact endpoint/payload,
+the same candidate was built in the existing Qdrant Cloud cluster. All Cloud IDs, doc IDs
+and float32 vectors were read back and matched before state became complete. An independent
+post-check confirmed exact count 51,634, complete/green metadata and the unchanged 64,197-point
+legacy collection. The physical collection is
+`vn_finance_release_9a30ee0e6fa1184e8d044e8f05723e8e`. Both build reports and the Cloud
+post-check receipt are tracked; no alias or serving release was promoted.
 The `publish-sparse` command requires `HF_TOKEN` through environment, verifies the SQLite
 file and embedded corpus/config metadata, and targets a private dataset repository.
 It uploads one content-addressed SQLite path using optimistic parent-commit protection.
@@ -101,7 +105,26 @@ published to the private dataset `thong7d/finance-news-releases` at commit
 against the local SHA256, size, 51,634 IDs and embedded corpus/config metadata. An independent
 Hub read confirmed private visibility and only the approved SQLite plus Hub-generated
 `.gitattributes`. The receipt is tracked with the other candidate evidence.
-Release packaging, cloud Qdrant publication and serving migration remain open.
+The local `package` command now validates complete chunk/vector/SQLite artifacts, including
+all SQLite payload content IDs and sparse token rows, before combining their reports with a
+pinned publication receipt and strict serving configuration. It verifies dense content identity,
+all cross-artifact bindings and the actual lock bytes, then atomically writes `manifest.json`
+and `report.json`. The report hashes the exact small source-report bytes, with an explicit
+check against swapping/restoring reports during validation. Different output cannot overwrite
+a completed package; identical inputs reuse byte-identical files. Packaging performs no remote
+writes or promotion. Forty-five independent/regression cases cover the CLI, real SQLite data,
+rebound-checksum corruption, mixed reports, lock mismatch, ABA reads and atomic output failure.
+See [ADR-003](decisions/003-release-packaging-boundary.md) for its limits.
+
+```text
+python -m rag_release package --chunks .artifacts/chunks/candidate --vectors .artifacts/vectors/candidate --sparse .artifacts/sparse/candidate --dense .artifacts/dense/candidate --publication .artifacts/publication/candidate --config chunking.json --serving-config serving.json --lock-file uv.lock --output .artifacts/releases/candidate
+```
+
+`serving.json` contains the manifest's `sparse`, `prompts`, `providers`, `reranker`, `retrieval`
+and `build` objects. Credential fields contain only allowlisted environment-variable names;
+unknown fields and credential values are refused. Prompt/provider declarations still need
+verification against actual serving behavior, and quality gates remain separate.
+Controlled add/update/delete index proof and manifest-bound serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks
@@ -112,7 +135,7 @@ Chunk-file hash:
 The full SQLite candidate contains the same 51,634 IDs and has SHA256
 `c5b78a218247fdfeb3605ccbbcb43a8afc2f5f7899249dbeb3e6e42659d49ca9`
 (324,968,448 bytes, built with SQLite 3.53.1). Embedding and pinned private SQLite publication
-are verified as above. Evaluation, cloud Qdrant publication and serving promotion remain open.
+are verified as above. Evaluation and serving promotion remain open.
 
 The current source audit contains 9,999 documents, including 677 from 2025. Under the
 original 2015–2024 scope, validation produces 9,322 documents. Twelve of the 150 QA reference
