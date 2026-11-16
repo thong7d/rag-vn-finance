@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "notebook": "phamtohng/finance-news-pinned-e5-embedding-20261116",
+  "kernel_id": 145308578,
+  "version_number": 6,
+  "dataset": "phamtohng/finance-news-e5-input-20261116/1",
+  "dataset_id": 13382346,
+  "is_private": true,
+  "session_timeout_seconds": 13800,
+  "job_sha256": "e810b24b9dcb4ab024a76d4b9edb9e5bc680be5fdd6b8e812012502ddd4645f5",
+  "status_at_last_check": "COMPLETE",
+  "gpu_image": "gcr.io/kaggle-private-byod/python@sha256:de153e6d303881930c51286216393d56f56b26458d0661350305a1e8144eea01",
+  "attempts": [
+    {
+      "version": 1,
+      "result": "ERROR",
+      "reason": "connector dropped dataset attachment"
+    },
+    {
+      "version": 2,
+      "result": "QuickSave",
+      "reason": "connector still dropped dataset attachment"
+    },
+    {
+      "version": 3,
+      "result": "ERROR",
+      "reason": "CPU image pinned; no libcuda"
+    },
+    {
+      "version": 4,
+      "result": "COMPLETE",
+      "purpose": "CPU image diagnostic confirmed missing driver"
+    },
+    {
+      "version": 5,
+      "result": "COMPLETE",
+      "purpose": "GPU image diagnostic confirmed CUDA/T4"
+    },
+    {
+      "version": 6,
+      "result": "COMPLETE",
+      "purpose": "full corpus E5 encoding"
+    }
+  ],
+  "locally_verified": true,
+  "reserved_gpu_seconds_at_check": 0,
+  "verification_date": "2026-11-16"
+}

@@ -73,7 +73,16 @@ on 2026-11-16. Dataset `phamtohng/finance-news-e5-input-20261116`, version 1, is
 The connector did not retain dataset attachments, so notebook submission uses the CLI too.
 A diagnostic isolated an accidentally pinned CPU image; with the GPU image, driver initialization
 and two T4 devices were confirmed. The encoding run uses Python 3.11.17 and the reviewed lock.
-Its completion/vector report must be inspected before full-corpus results are claimed.
+Version 6 completed successfully: 51,634 normalized float32 vectors of dimension 1,024,
+encoded on a Tesla T4 in 2,273.408 seconds (including model setup). The real-model canary
+passed; the downloaded full matrix, ordered IDs and input/config hashes were verified locally.
+The vector SHA256 is `b3abe662464c7c517d0b479806f9e8d86617cbfb121d28927852f7a3b7881368`.
+No GPU allocation remains reserved. Small raw reports are tracked in
+[evidence/releases/historical-pinned-01](../evidence/releases/historical-pinned-01/README.md).
+The full local Qdrant candidate contains 51,634 points and all IDs, document IDs and vectors
+were read back and checked. Its physical collection is
+`vn_finance_release_9a30ee0e6fa1184e8d044e8f05723e8e`. This is local evidence; it does not
+establish a published cloud candidate or serving promotion.
 The `publish-sparse` command requires `HF_TOKEN` through environment, verifies the SQLite
 file and embedded corpus/config metadata, and targets a private dataset repository.
 It uploads one content-addressed SQLite path using optimistic parent-commit protection.
@@ -86,8 +95,13 @@ python -m rag_release publish-sparse --input .artifacts/sparse/candidate --repo-
 ```
 
 Ten fake-Hub boundary tests cover private creation/reuse, checksum and embedded metadata
-mismatches and the CLI; actual remote publication remains separate evidence.
-Release packaging and serving migration remain open.
+mismatches and the CLI. After separate explicit user authorization, the complete SQLite was
+published to the private dataset `thong7d/finance-news-releases` at commit
+`9ed3cbbc5633bfb95ba66274afd56a6762f2e4d8`, downloaded at that exact commit, and verified
+against the local SHA256, size, 51,634 IDs and embedded corpus/config metadata. An independent
+Hub read confirmed private visibility and only the approved SQLite plus Hub-generated
+`.gitattributes`. The receipt is tracked with the other candidate evidence.
+Release packaging, cloud Qdrant publication and serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks
@@ -97,8 +111,8 @@ Chunk-file hash:
 `7eec70ae43489e43235ce2502dbcb20fdf2bc4e2239dd30c2494b760b3af07d2`.
 The full SQLite candidate contains the same 51,634 IDs and has SHA256
 `c5b78a218247fdfeb3605ccbbcb43a8afc2f5f7899249dbeb3e6e42659d49ca9`
-(324,968,448 bytes, SQLite 3.53.1). These are local candidate artifacts, pending embedding,
-evaluation and promotion.
+(324,968,448 bytes, built with SQLite 3.53.1). Embedding and pinned private SQLite publication
+are verified as above. Evaluation, cloud Qdrant publication and serving promotion remain open.
 
 The current source audit contains 9,999 documents, including 677 from 2025. Under the
 original 2015–2024 scope, validation produces 9,322 documents. Twelve of the 150 QA reference
