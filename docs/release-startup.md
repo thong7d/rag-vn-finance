@@ -2,6 +2,8 @@
 
 `RuntimeInitializer` builds one captured `ReleaseRuntime`. It is implemented and locally
 verified, but is not yet connected to FastAPI lifespan or request admission. D4 remains open.
+The [offline deployment loader](release-deployment.md) supplies checksum-pinned files and an
+independently supplied build pair; production image identity generation remains a C3 gate.
 
 Construction first validates the model plan, deployed build pair, encoder contract and a
 deployment-owned SHA-pinned canary file. The file must bind the selected release ID, the verified

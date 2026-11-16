@@ -1,0 +1,83 @@
+"""Prepare local-only pinned deployment inputs; do not start runtime or call providers."""
+import json
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/"backend")]
+from rag_release.encoder_gateway import EncoderContract
+from rag_release.manifest import BuildSpec,ReleaseManifest,canonical_bytes,file_sha256
+from services.release_deployment import RuntimeDeployment,load_runtime_config
+from services.release_startup import EncoderDeployment,RuntimeInitializer
+
+manifest_source=ROOT/".artifacts/releases/historical-serving-v2-01/manifest.json"
+reference_source=ROOT/".artifacts/encoder/pinned-space-20261116/canaries.json"
+assert file_sha256(manifest_source)=="7868beb12b56fe55ab7e06fbc62b86443d9f291a710bd6a227729423dd7f0665"
+assert file_sha256(reference_source)=="4dc4ae5e4c33eee19495281ce9c6143936474a86835be6e03693fd7eca8d9c7c"
+manifest=ReleaseManifest.model_validate_json(manifest_source.read_bytes())
+out=ROOT/".artifacts/deployments/historical-serving-v2-01"
+out.mkdir(parents=True,exist_ok=True)
+for source,name in ((manifest_source,"manifest.json"),(reference_source,"canaries.json")):
+    target=out/name
+    if target.exists():
+        assert target.read_bytes()==source.read_bytes()
+    else:
+        shutil.copyfile(source,target)
+contract=EncoderContract.for_release(
+    manifest,implementation_sha256="b9a850511c148aa7f813c65c2c65d1a4256a44f136b3da3a84dd29913964bf04",
+    dependency_lock_sha256="ea21b0a87fb68c2a09cc40f973b4f40a12889b37f71e2b9933d66aabac36df2a",
+)
+deployment=RuntimeDeployment(
+    schema_version=1,
+    manifest={"filename":"manifest.json","sha256":file_sha256(out/"manifest.json")},
+    reference={"filename":"canaries.json","sha256":file_sha256(out/"canaries.json")},
+    encoder=EncoderDeployment(space_id="thong7d/e5-embedding-api",
+                              revision="d8f6ca947c10d7214b9a555c84c0a5dd35afa317",contract=contract),
+)
+path=out/"deployment.json"
+raw=canonical_bytes(deployment.model_dump(mode="json"))
+if path.exists():
+    assert path.read_bytes()==raw
+else:
+    path.write_bytes(raw)
+keys={**dotenv_values(ROOT/"pipeline/.env"),**dotenv_values(ROOT/"backend/.env")}
+# This is the historical package's declared build pair, NOT running-image attestation.
+declared_build=BuildSpec(
+    git_commit="17dbe542aa46b60cf1ca7d088501f9a5fba3cfeb",
+    lock_sha256="e332b36d71521e28c6b5cde81281e1ac661ea4166a2fe9f8705c9187333c1824",
+)
+config=load_runtime_config(path,sha256=file_sha256(path),image_build=declared_build,credentials=keys)
+initializer=RuntimeInitializer(config,cache=ROOT/".artifacts/startup-download/historical-pinned-01/cache")
+assert len(initializer.refs)==3  # Constructor only. Never call wait(): canaries need authorization.
+checkout_build=BuildSpec(
+    git_commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+    lock_sha256=file_sha256(ROOT/"uv.lock"),
+)
+try:
+    load_runtime_config(path,sha256=file_sha256(path),image_build=checkout_build,credentials=keys)
+except ValueError:
+    rejected=True
+else:
+    raise AssertionError("Historical manifest unexpectedly accepted current source build")
+report={
+    "schema_version":1,"observed_at":datetime.now(timezone.utc).isoformat(),
+    "operation":"prepare-local-pinned-runtime-deployment","release_id":manifest.release_id,
+    "deployment_sha256":file_sha256(path),
+    "bundle_sha256":{name:file_sha256(out/name) for name in ("deployment.json","manifest.json","canaries.json")},
+    "encoder_space_commit":deployment.encoder.revision,"reference_rows":len(initializer.refs),
+    "declared_historical_build_pair":declared_build.model_dump(mode="json"),
+    "current_checkout_build_pair":checkout_build.model_dump(mode="json"),
+    "current_checkout_pair_refused":rejected,
+    "external_calls":0,"gpu_inference_calls":0,"runtime_start_attempted":False,
+    "source_sha256":{name:file_sha256(ROOT/name) for name in (
+        "backend/services/release_deployment.py",".local/prepare_runtime_deployment.py")},
+    "limits":"Local schema/checksum/declared-build preflight only. No running image attestation, reference-SQLite startup, numerical encoder acceptance, network startup, serving promotion or quality result.",
+}
+(out/"report.json").write_bytes(canonical_bytes(report))
+print(json.dumps({"bundle":str(out.relative_to(ROOT)),"reference_rows":3,
+                  "current_checkout_pair_refused":rejected,"gpu_inference_calls":0}))
