@@ -1,6 +1,7 @@
 # D4 implementation contract
 
-Status: next implementation slice after verified D3; no serving migration is claimed yet.
+Status: decomposition manifest v2 and shared prompt definitions are implemented/tested.
+Per-request resources, startup verification and serving migration remain open.
 References: CONSTRAINTS.md, tasks/plan.md, ADR-001/003 and the actual receipts under
 evidence/releases/historical-pinned-01.
 

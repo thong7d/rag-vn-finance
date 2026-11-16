@@ -129,6 +129,11 @@ requires a provider object, temperature and max_output_tokens (at most 1,024). E
 artifact/report schema versions stay at 1. Credential fields contain only allowlisted environment-variable names;
 unknown fields and credential values are refused. Prompt/provider declarations still need
 verification against actual serving behavior, and quality gates remain separate.
+Generation/decomposition now import shared definitions from `rag_release.prompts`.
+`prompt_fingerprints()` hashes the actual system instructions and complete builder source;
+line endings are normalized to LF. Wrapper/template changes therefore invalidate their hash.
+Python source must remain present in the image for these fingerprints. Startup comparison
+against a selected manifest remains part of D4; the helper alone does not attest a deployment.
 Controlled add/update/delete index proof and manifest-bound serving migration remain open.
 
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with

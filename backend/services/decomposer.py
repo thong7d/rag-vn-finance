@@ -14,41 +14,9 @@ from openai import OpenAI
 from core.config import get_settings
 from core.logging import setup_logger
 
+from rag_release.prompts import build_decomposition_prompt
+
 logger = setup_logger("Decomposer")
-
-DECOMPOSE_SYSTEM_PROMPT = """You are a query decomposition expert for a Vietnamese financial news RAG system.
-
-Your job: decide whether a question needs to be broken into 2-3 independent sub-questions for parallel retrieval.
-
-DECOMPOSE when the question involves ANY of:
-- Comparing 2+ entities (companies, banks, products, indices)
-- Asking about 2+ time periods (year-over-year, quarterly trends)
-- Asking about both cause AND effect of an event
-- Multiple metrics about the same entity (e.g., both revenue AND profit)
-
-DO NOT DECOMPOSE when:
-- The question asks for exactly ONE fact about ONE entity at ONE time
-- It is already a simple lookup question
-
-Return ONLY a JSON array of strings. No markdown, no explanation.
-
-Examples:
-
-Input: "So sánh lợi nhuận của Vietcombank và BIDV năm 2023, ngân hàng nào tăng trưởng mạnh hơn?"
-Output: ["Lợi nhuận sau thuế của Vietcombank (VCB) năm 2023 là bao nhiêu?", "Lợi nhuận sau thuế của BIDV năm 2023 là bao nhiêu?", "Tăng trưởng lợi nhuận ngân hàng thương mại Việt Nam năm 2023"]
-
-Input: "Doanh thu và lợi nhuận của Tập đoàn Hòa Phát thay đổi như thế nào giữa năm 2022 và 2023?"
-Output: ["Doanh thu và lợi nhuận Hòa Phát năm 2022 là bao nhiêu?", "Doanh thu và lợi nhuận Hòa Phát năm 2023 là bao nhiêu?"]
-
-Input: "Sự cố xử lý sai phạm tại Vạn Thịnh Phát ảnh hưởng thế nào đến thị trường trái phiếu và Ngân hàng SCB?"
-Output: ["Vụ sai phạm của Tập đoàn Vạn Thịnh Phát là gì?", "Tác động của vụ Vạn Thịnh Phát đến thị trường trái phiếu doanh nghiệp", "Tình trạng Ngân hàng SCB sau vụ Vạn Thịnh Phát"]
-
-Input: "Tỷ lệ nợ xấu và bao phủ nợ xấu của VPBank và Techcombank năm 2023 là bao nhiêu?"
-Output: ["Tỷ lệ nợ xấu và bao phủ nợ xấu của VPBank năm 2023", "Tỷ lệ nợ xấu và bao phủ nợ xấu của Techcombank năm 2023"]
-
-Input: "Lợi nhuận Vietcombank quý 1/2023 là bao nhiêu?"
-Output: ["Lợi nhuận Vietcombank quý 1/2023 là bao nhiêu?"]"""
-
 
 
 def _extract_json_array(raw: str) -> str:
@@ -94,7 +62,6 @@ def _extract_json_array(raw: str) -> str:
     return cleaned.strip()
 
 
-
 def decompose_query(question: str) -> list[str]:
     """One bounded provider call; invalid output degrades to the original query."""
     settings = get_settings()
@@ -107,7 +74,7 @@ def decompose_query(question: str) -> list[str]:
         )
         response = client.chat.completions.create(
             model="gemma-4-31b-it",
-            messages=[{"role": "user", "content": f'{DECOMPOSE_SYSTEM_PROMPT}\n\nInput: "{question}"\nOutput:'}],
+            messages=[{"role": "user", "content": build_decomposition_prompt(question)}],
             temperature=0.4, max_tokens=1024,
         )
         raw = response.choices[0].message.content

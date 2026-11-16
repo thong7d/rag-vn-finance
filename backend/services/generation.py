@@ -26,34 +26,9 @@ from core.config import get_settings
 from core.logging import setup_logger
 from core.metrics import rag_generation_latency_seconds, rag_fallback_total
 
+from rag_release.prompts import RAG_SYSTEM_PROMPT, build_user_prompt as _build_user_prompt
+
 logger = setup_logger("GenerationService")
-
-# ── System Prompt (mirrors pipeline/src/generation.py) ──────────────────
-RAG_SYSTEM_PROMPT = """Bạn là một chuyên viên phân tích tài chính chuyên nghiệp.
-Nhiệm vụ của bạn là trả lời câu hỏi của người dùng **dựa hoàn toàn** vào các đoạn ngữ cảnh báo chí tài chính được cung cấp bên dưới.
-
-Quy tắc bắt buộc:
-1. Chỉ sử dụng thông tin từ ngữ cảnh được cung cấp. Không bịa đặt số liệu hoặc sự kiện.
-2. Nếu ngữ cảnh không đủ để trả lời, hãy nói rõ: "Thông tin trong ngữ cảnh không đủ để trả lời câu hỏi này."
-3. Trả lời ngắn gọn, chính xác bằng tiếng Việt (2–4 câu là đủ cho hầu hết câu hỏi).
-4. Nếu câu hỏi liên quan đến mã chứng khoán hoặc tổ chức (ví dụ: VIC, HPG, Vietcombank), hãy trích dẫn chính xác mã/tên đó trong câu trả lời.
-5. Khi trích dẫn số liệu tài chính (lãi suất, doanh thu, lợi nhuận,...), luôn đi kèm thời điểm nếu có trong ngữ cảnh."""
-
-
-def _build_user_prompt(question: str, contexts: list[str], *, max_bytes: int = 24_000) -> str:
-    prefix = "Dưới đây là các đoạn thông tin được truy xuất từ kho dữ liệu báo chí tài chính Việt Nam:\n\n"
-    suffix = (
-        f"\n\n---\n\nCâu hỏi: {question}\n\n"
-        "Hãy trả lời câu hỏi dựa vào các đoạn ngữ cảnh trên."
-    )
-    available = max_bytes - len((prefix + suffix).encode("utf-8"))
-    if available < 0:
-        raise ValueError("Question exceeds the prompt envelope")
-    context = "\n\n---\n\n".join(
-        f"[Đoạn {i+1}]:\n{text.strip()}" for i, text in enumerate(contexts) if text.strip()
-    ) or "[Không có ngữ cảnh nào được truy xuất.]"
-    context = context.encode("utf-8")[:available].decode("utf-8", errors="ignore")
-    return prefix + context + suffix
 
 
 def _sse(event: str, data: Any) -> str:
