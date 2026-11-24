@@ -18,12 +18,15 @@ to a private directory context, uses that directory's Dockerfile/ignore rules, a
 the immutable ID recorded by Docker's iidfile. Builder source and hashes are retained before
 launch. No registry publication occurs. See the [build-context incident](incidents/2026-11-24-runtime-build-context.md).
 
-Latest local candidate (2026-11-24): source f1753b6, image
-sha256:1ab3ba1018abfdf8dd77a786f5ca4fa6e9fa0c753cf76af1f2ee87a5c7029aba.
-Four isolated image checks and 69 source/lock comparisons pass. Fresh Scout scan reports
-20 HIGH and zero CRITICAL; security acceptance remains blocked. Raw reports are recorded under
-evidence/validation/directory-context-20261124 and evidence/security/runtime-20261124.
-The older scan below is historical evidence, not the current candidate's result.
+Latest local candidate (2026-11-24): source df726bc, image
+sha256:fecf372685104095228977fdc841e013fa3c4b250f1b48cadf4e1037cc0f66ea.
+Five isolated image/native checks and 69 source/lock comparisons pass. Real pinned SQLite
+verification/search/hydration, isolated PostgreSQL migrations/driver and actual TLS metadata
+also pass. Fresh Scout reports 4 HIGH and zero CRITICAL in the requested filter, down from
+20 HIGH on the prior directory-context Bookworm image. Security acceptance still fails:
+CVE exit is 2, and the SBOM command timed out after writing its output. Exact evidence and
+limits are in evidence/validation/native-base-20261124 and evidence/security/trixie-20261124.
+Older scans below are historical evidence, not the current candidate's result.
 
 The build now requires `VCS_REF` to be the full committed source SHA and generates a
 root-owned read-only `/app/build-info.json` with the actual packaged lock hash. See
@@ -39,8 +42,8 @@ file, so discovery works from the image's default `/app` directory.
 
 The experimental Dockerfile now uses a shared Python 3.11.18 Trixie base pinned by digest,
 with six exact native binary upgrades described in [ADR-006](decisions/006-native-base-security-refresh.md).
-Its image/native compatibility/security validation is pending; the Bookworm result above remains
-the latest fully recorded candidate. The dependency stage pins uv by digest and installs only
+Its image/native compatibility checks pass; security and production promotion remain open.
+The dependency stage pins uv by digest and installs only
 frozen runtime dependencies. The final image contains the venv,
 backend and shared `rag_release` modules. It runs as UID 10001 and has a `/livez` health check.
 Global pip/setuptools/wheel/vendor copies, ensurepip and SUID/SGID executable bits are removed
