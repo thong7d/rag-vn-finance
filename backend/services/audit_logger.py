@@ -225,7 +225,7 @@ async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
                 for s in sessions
             ]
     except Exception as e:
-        logger.warning(f"AuditLogger: failed to fetch sessions: {e}")
+        logger.warning("Session storage failed error_type=%s", type(e).__name__)
         return []
 
 

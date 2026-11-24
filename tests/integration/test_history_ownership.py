@@ -22,6 +22,17 @@ from services import audit_logger
 
 
 OWNER_A = "guest:52dc4a93-aa28-4fbb-b98f-cd90b160b481"
+
+
+async def test_session_list_storage_failure_does_not_log_credentials(monkeypatch, caplog):
+    sensitive = "postgresql://private-user:private-password@private-host/db"
+    monkeypatch.setattr(db_engine, "is_db_enabled", lambda: True)
+    def unavailable():
+        raise RuntimeError(sensitive)
+    monkeypatch.setattr(db_engine, "AsyncSessionLocal", unavailable)
+    assert await audit_logger.get_user_sessions(OWNER_A) == []
+    assert sensitive not in caplog.text
+    assert "RuntimeError" in caplog.text
 OWNER_B = "guest:0b5a5b7b-79e6-4cf0-aea7-4c03ac1cdd23"
 SESSION_A = "2243aca5-92ea-4daa-8f7c-5655a674215e"
 SESSION_B = "4dac9e79-76bc-49b1-8e8a-727a4c1c6287"
