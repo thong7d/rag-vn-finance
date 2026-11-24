@@ -33,6 +33,13 @@ root-owned read-only `/app/build-info.json` with the actual packaged lock hash. 
 [image build identity](image-build-identity.md). This declared record does not replace
 registry/CI provenance or security acceptance.
 
+The local builder explicitly uses `--load`. With the Docker container driver, an unspecified
+output can remain only in BuildKit cache, as documented by [Docker](https://docs.docker.com/build/builders/drivers/docker-container/).
+The first lifecycle-source build reached metadata generation but produced no locally loadable
+image; it is rejected, not acceptance evidence. Raw output and the original builder snapshot
+are retained in evidence/validation/builder-export-20261124. Thirteen builder tests pass after
+adding explicit local export; the corrected actual image still needs building and verification.
+
 The root `.dockerignore` allowlists runtime Python source, Alembic configuration/template and
 `pyproject.toml`/`uv.lock`. Real `.env` files, corpus/evaluation data, Git metadata, credential
 material and local caches do not enter the context. `backend/docker-compose.yml` uses this

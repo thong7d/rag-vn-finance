@@ -41,7 +41,7 @@ def extract_context(archive: Path, destination: Path) -> None:
 
 def docker_build_command(context: Path, *, commit: str, image: str, iidfile: Path) -> list[str]:
     context = context.resolve()
-    return ["docker", "build", "--file", str(context / "backend/Dockerfile"),
+    return ["docker", "build", "--load", "--file", str(context / "backend/Dockerfile"),
             "--build-arg", "VCS_REF=" + commit, "--tag", image, "--iidfile", str(iidfile),
             "--progress", "plain", str(context)]
 

@@ -39,6 +39,13 @@ def test_directory_context_preserves_committed_ignore_rules_and_source_bytes(tmp
     assert command[command.index("--iidfile") + 1] == str(iidfile)
 
 
+def test_build_loads_result_into_local_image_store_for_any_driver(tmp_path):
+    command = docker_build_command(tmp_path, commit='a' * 40, image='finance-news-runtime:test',
+                                   iidfile=tmp_path / 'iid')
+    assert '--load' in command
+    assert '--push' not in command
+
+
 @pytest.mark.parametrize("name,kind", [
     ("../outside", tarfile.REGTYPE), ("/outside", tarfile.REGTYPE),
     ("C:/outside", tarfile.REGTYPE), ("..\\outside", tarfile.REGTYPE),
