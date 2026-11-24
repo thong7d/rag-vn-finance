@@ -7,7 +7,7 @@ from fastapi import HTTPException
 import pytest
 from sqlalchemy import delete, func, select
 
-from db.models import ChatMessage, ChatSession, UserFeedback
+from db.models import ChatMessage, ChatSession, TokenBudget, UserFeedback
 from services.audit_logger import save_feedback
 from services.request_store import begin_request, complete_request, fail_request, recover_pending_requests
 from tests.integration.test_history_ownership import (
@@ -21,6 +21,52 @@ async def begin(message_id, **overrides):
                 release_id="candidate-test")
     args.update(overrides)
     await begin_request(**args)
+
+
+async def test_explicit_reservation_is_persisted_and_charged_atomically(history_db, monkeypatch):
+    from core import budgets
+    monkeypatch.setattr(budgets, "request_token_reservation",
+                        lambda **_: pytest.fail("Legacy reservation consulted"))
+    message_id = str(uuid.uuid4())
+    await begin(message_id, token_reservation=1234)
+    async with history_db.factory() as db:
+        assert (await db.get(ChatMessage, message_id)).reserved_tokens == 1234
+        reservations = (await db.execute(select(TokenBudget.reserved_tokens))).scalars().all()
+        assert reservations == [1234, 1234]
+
+
+@pytest.mark.parametrize("amount", [True, False, 0, -1, 1.5, "1234"])
+async def test_invalid_explicit_reservation_cannot_create_rows(history_db, amount):
+    message_id = str(uuid.uuid4())
+    with pytest.raises(ValueError):
+        await begin(message_id, token_reservation=amount)
+    async with history_db.factory() as db:
+        assert await db.get(ChatMessage, message_id) is None
+        assert await db.scalar(select(func.count()).select_from(TokenBudget)) == 0
+
+
+async def test_explicit_reservation_over_budget_cannot_create_rows(history_db):
+    message_id = str(uuid.uuid4())
+    with pytest.raises(HTTPException) as denied:
+        await begin(message_id, token_reservation=10**12)
+    assert denied.value.status_code == 429
+    async with history_db.factory() as db:
+        assert await db.get(ChatMessage, message_id) is None
+        assert await db.scalar(select(func.count()).select_from(TokenBudget)) == 0
+
+
+async def test_explicit_guest_rejection_rolls_back_first_global_write(history_db, monkeypatch):
+    from core.config import get_settings
+    monkeypatch.setenv("DAILY_TOKEN_BUDGET", "10000")
+    monkeypatch.setenv("GUEST_DAILY_TOKEN_BUDGET", "100")
+    get_settings.cache_clear()
+    message_id = str(uuid.uuid4())
+    with pytest.raises(HTTPException) as denied:
+        await begin(message_id, token_reservation=1234)
+    assert denied.value.status_code == 429
+    async with history_db.factory() as db:
+        assert await db.get(ChatMessage, message_id) is None
+        assert await db.scalar(select(func.count()).select_from(TokenBudget)) == 0
 
 
 @pytest.mark.asyncio

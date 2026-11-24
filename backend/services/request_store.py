@@ -18,13 +18,17 @@ def _storage_unavailable() -> HTTPException:
 async def begin_request(
     *, session_id: str, user_id: str, message_id: str, request_id: str,
     question: str, decompose: bool, release_id: str | None = None,
+    token_reservation: int | None = None,
 ) -> None:
+    if token_reservation is not None and (type(token_reservation) is not int or token_reservation < 1):
+        raise ValueError("Token reservation must be a positive integer")
     if not db_engine.is_db_enabled():
         raise _storage_unavailable()
     try:
         async with db_engine.AsyncSessionLocal() as session:
             from core.budgets import request_token_reservation, reserve_tokens
-            reservation = request_token_reservation(decompose=decompose)
+            reservation = (token_reservation if token_reservation is not None
+                           else request_token_reservation(decompose=decompose))
             await reserve_tokens(session, guest=user_id, amount=reservation)
             # The insert is race-safe for simultaneous first messages in a session.
             dialect = session.bind.dialect.name

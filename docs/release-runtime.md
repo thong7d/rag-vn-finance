@@ -16,9 +16,21 @@ close it on completion, cancellation or disconnect. Startup/shutdown ownership r
 this immutable value: the factory must close SDK clients only after request workers drain,
 including failures during initialization.
 
-Eight integration cases exercise manifest/encoder mismatch refusal, frozen fields, a pointer
+Component integration cases exercise manifest/encoder mismatch refusal, frozen fields, a pointer
 replacement during retrieval, captured decomposition, source provenance, rejection before
 generation and provider stream/client cleanup through the runtime iterator.
-These are component-composition checks with local fixtures. They do not prove FastAPI captures
-the instance before admission/persistence. The [startup factory](release-startup.md) is now implemented and tested independently;
-FastAPI lifecycle/admission wiring and actual complete startup remain required before declaring D4 complete.
+The FastAPI request path now captures `app.state.runtime` once before its first admission or
+storage await. A present value must be a `ReleaseRuntime`; an invalid value returns 503 before
+DB writes or inference. The captured instance determines persisted release identity and token
+reservation, decomposition, retrieval and generation. Changing either the runtime pointer or
+the separate legacy release ID during an admission await cannot change that request's plan.
+`begin_request` accepts the explicit positive integer reservation and charges/persists it in
+the same transaction as the pending message. Omitted reservations retain the legacy calculation.
+
+ASGI tests exercise pointer replacement during admission/persistence, pending-before-response,
+success-before-done, decomposition, cancellation/stream cleanup and empty-source refusal using
+real SQLite transactions with local retrieval/provider fixtures. They are not live model or
+deployment acceptance. An absent runtime still selects the existing legacy request path during
+this transition. The [startup factory](release-startup.md) remains independently tested;
+loading its configuration/image metadata in FastAPI lifespan, publishing the verified pointer,
+and complete startup acceptance are still required before declaring D4 complete.

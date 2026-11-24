@@ -39,6 +39,7 @@ from services.decomposer import decompose_query
 from services.generation import stream_answer
 from services.audit_logger import authorize_session
 from services.request_store import begin_request, complete_request, fail_request
+from services.release_runtime import ReleaseRuntime
 
 logger = setup_logger("AskRouter")
 router = APIRouter()
@@ -58,7 +59,7 @@ async def _pipeline_events(
     session_id: str,
     user_id: str,
     message_id: str,
-    tracker: WorkTracker,
+    tracker: WorkTracker, runtime: ReleaseRuntime | None = None,
 ):
     """
     Full async RAG pipeline as an SSE generator.
@@ -68,8 +69,6 @@ async def _pipeline_events(
       → sources → token × N → done (includes message_id)
       → error (on failure)
     """
-    settings = get_settings()
-
     # ── Step 0 (optional): Query Decomposition ─────────────────────────────
     queries = [question]  # default: single query
     if decompose:
@@ -79,7 +78,7 @@ async def _pipeline_events(
             "eta_s": 3,
         })
         try:
-            sub_queries = await tracker.call(decompose_query, question)
+            sub_queries = await tracker.call(runtime.decompose_query if runtime else decompose_query, question)
             queries = sub_queries
             yield _sse("decomposition", {
                 "original": question,
@@ -96,6 +95,19 @@ async def _pipeline_events(
         "eta_s": 2 * len(queries),
     })
 
+    if runtime is not None:
+        result = await runtime.retrieve(question, queries, run_sync=tracker.call)
+        if result.degraded:
+            logger.warning("Retrieval degraded modalities=%s", ",".join(result.degraded))
+        if not result.sources:
+            yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
+            return
+        async with aclosing(runtime.stream_answer(question, result.sources, message_id=message_id)) as stream:
+            async for chunk in stream:
+                yield chunk
+        return
+
+    settings = get_settings()
     batch = await collect_rank_lists(
         queries, dense=retrieval_service.dense_retrieve, sparse=retrieval_service.sparse_retrieve,
         candidates=settings.top_k_hybrid, max_subqueries=settings.decompose_max_subqueries,
@@ -151,11 +163,12 @@ async def _record_failure(message_id: str, status: str, code: str, started: floa
 async def _run_pipeline(
     question: str, decompose: bool, session_id: str, user_id: str, message_id: str,
     request_id: str | None = None, release_id: str | None = None, tracker: WorkTracker | None = None,
+    runtime: ReleaseRuntime | None = None,
 ):
     tracker = tracker or WorkTracker()
     started = time.perf_counter()
     sources, sub_queries = [], None
-    events = _pipeline_events(question, decompose, session_id, user_id, message_id, tracker)
+    events = _pipeline_events(question, decompose, session_id, user_id, message_id, tracker, runtime)
     terminal = False
     try:
         async with asyncio.timeout(get_settings().request_deadline_seconds):
@@ -241,7 +254,13 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
     message_id = str(uuid.uuid4())  # unique ID for this Q&A pair
 
     request_id = str(uuid.uuid4())
-    release_id = getattr(http_request.app.state, "release_id", None)
+    # Capture once before the first admission/persistence await. All subsequent
+    # operations retain this value even if the application pointer changes.
+    runtime = getattr(http_request.app.state, "runtime", None)
+    if runtime is not None and not isinstance(runtime, ReleaseRuntime):
+        raise HTTPException(503, detail={"code": "RELEASE_UNAVAILABLE", "message": "The release is unavailable."})
+    release_id = runtime.release_id if runtime else getattr(http_request.app.state, "release_id", None)
+    reservation = runtime.token_reservation(decompose=request.decompose) if runtime else None
     client_ip = http_request.client.host if http_request.client else "unknown"
     lease = await http_request.app.state.admission.acquire(user_id, client_ip)
     try:
@@ -251,6 +270,7 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
                 session_id=session_id, user_id=user_id, message_id=message_id,
                 request_id=request_id, question=question, decompose=request.decompose,
                 release_id=release_id,
+                token_reservation=reservation,
             )
     except TimeoutError:
         await lease.release()
@@ -284,6 +304,7 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
             session_id=session_id,
             user_id=user_id,
             message_id=message_id, request_id=request_id, release_id=release_id, tracker=tracker,
+            runtime=runtime,
         ),
         finalize=finalize,
         media_type="text/event-stream",
