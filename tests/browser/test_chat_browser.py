@@ -166,6 +166,78 @@ def test_fallback_displays_only_the_successful_attempt(chat_page):
     expect(chat_page.locator(".answer-body")).not_to_contain_text("FIRST_PART")
 
 
+def test_history_load_more_deduplicates_and_stops_at_end(chat_page):
+    from urllib.parse import parse_qs, urlparse
+    calls = []
+    rows = [{'session_id': str(uuid.uuid4()), 'first_question': f'History page item {i}',
+             'updated_at': '2026-11-24T00:00:00Z'} for i in range(21)]
+    def page_history(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        offset = int(query.get('offset', ['0'])[0])
+        calls.append(offset)
+        assert query['limit'] == ['20']
+        route.fulfill(json={'sessions': rows[:20] if offset == 0 else rows[19:]})
+    chat_page.route('**/api/sessions?*', page_history)
+    chat_page.get_by_role('button', name='History', exact=False).click()
+    expect(chat_page.locator('.session-item')).to_have_count(20)
+    chat_page.get_by_role('button', name='Load more history', exact=True).evaluate(
+        '(button) => { button.click(); button.click(); }'
+    )
+    expect(chat_page.locator('.session-item')).to_have_count(21)
+    expect(chat_page.get_by_role('button', name='Load more history', exact=True)).to_have_count(0)
+    assert calls == [0, 20]
+
+
+def test_history_page_failure_preserves_rows_and_retries_same_offset(chat_page):
+    from urllib.parse import parse_qs, urlparse
+    calls = []
+    rows = [{'session_id': str(uuid.uuid4()), 'first_question': f'Retry history item {i}'}
+            for i in range(21)]
+    def page_history(route):
+        offset = int(parse_qs(urlparse(route.request.url).query).get('offset', ['0'])[0])
+        calls.append(offset)
+        if calls == [0, 20]:
+            route.fulfill(status=200, content_type='application/json', body='{')
+        else:
+            route.fulfill(json={'sessions': rows[:20] if offset == 0 else rows[20:]})
+    chat_page.route('**/api/sessions?*', page_history)
+    chat_page.get_by_role('button', name='History', exact=False).click()
+    expect(chat_page.locator('.session-item')).to_have_count(20)
+    chat_page.get_by_role('button', name='Load more history', exact=True).click()
+    expect(chat_page.get_by_role('alert')).to_contain_text('Could not load history')
+    expect(chat_page.locator('.session-item')).to_have_count(20)
+    chat_page.get_by_role('button', name='Retry loading history', exact=True).click()
+    expect(chat_page.locator('.session-item')).to_have_count(21)
+    expect(chat_page.get_by_role('alert')).to_have_count(0)
+    assert calls == [0, 20, 20]
+
+
+def test_history_close_reopen_rejects_obsolete_page(chat_page):
+    from playwright.sync_api import Error
+    held = []
+    fresh = {'session_id': str(uuid.uuid4()), 'first_question': 'Current history generation'}
+    def page_history(route):
+        if not held:
+            held.append(route)
+        else:
+            route.fulfill(json={'sessions': [fresh]})
+    chat_page.route('**/api/sessions?*', page_history)
+    chat_page.get_by_role('button', name='History', exact=False).click()
+    expect(chat_page.get_by_text('Loading sessions...', exact=True)).to_be_visible()
+    chat_page.wait_for_function("document.querySelector('.sidebar-close-btn') !== null")
+    # Pump browser events until the intercepted request is observable.
+    expect(chat_page.get_by_role('button', name='Loading history...', exact=True)).to_be_disabled()
+    assert held
+    chat_page.locator('.sidebar-close-btn').click()
+    chat_page.get_by_role('button', name='History', exact=False).click()
+    expect(chat_page.locator('.session-item')).to_have_count(1)
+    try:
+        held[0].fulfill(json={'sessions': [{'session_id': str(uuid.uuid4()), 'first_question': 'Obsolete history'}]})
+    except Error:
+        pass  # Aborting the old request can invalidate its intercepted route.
+    expect(chat_page.locator('.session-item')).to_have_text('Current history generation')
+
+
 def test_selecting_history_continues_the_original_session(chat_page):
     before = len(read_state()["observed_asks"])
     first_question = "first session browser regression"

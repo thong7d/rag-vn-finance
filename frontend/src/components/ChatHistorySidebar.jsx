@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchSessions } from "../services/api";
 
 /**
@@ -22,23 +22,41 @@ export default function ChatHistorySidebar({
 }) {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState(null);
+  const loadPage = useRef(null);
 
   useEffect(() => {
     if (!isOpen || !userId) return;
     let active = true;
+    let pending = false;
+    let offset = 0;
+    const controller = new AbortController();
+    setSessions([]);
+    setHasMore(true);
+    setError(null);
     async function loadSessions() {
+      if (!active || pending || offset > 10000) return;
+      pending = true;
       setLoading(true);
+      setError(null);
       try {
-        const res = await fetchSessions();
-        if (active) setSessions(res.sessions || []);
+        const res = await fetchSessions(20, { offset, signal: controller.signal });
+        if (!active) return;
+        const rows = res.sessions || [];
+        offset += rows.length;
+        setSessions((previous) => [...new Map([...previous, ...rows].map((row) => [row.session_id, row])).values()]);
+        setHasMore(rows.length === 20 && offset <= 10000);
       } catch {
-        if (active) setSessions([]);
+        if (active) setError("Could not load history. Please try again.");
       } finally {
+        pending = false;
         if (active) setLoading(false);
       }
     }
+    loadPage.current = loadSessions;
     void loadSessions();
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); loadPage.current = null; };
   }, [isOpen, userId, activeSessionId]);
 
   if (!isOpen) return null;
@@ -66,7 +84,7 @@ export default function ChatHistorySidebar({
         </button>
 
         <div className="sidebar-body">
-          {loading ? (
+          {loading && sessions.length === 0 ? (
             <div className="sidebar-loading">Loading sessions...</div>
           ) : sessions.length === 0 ? (
             <div className="sidebar-empty">No past sessions found. Start asking questions!</div>
@@ -99,6 +117,13 @@ export default function ChatHistorySidebar({
                 );
               })}
             </div>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {hasMore && (
+            <button type="button" className="new-chat-btn" disabled={loading}
+              onClick={() => loadPage.current?.()}>
+              {loading ? "Loading history..." : error ? "Retry loading history" : "Load more history"}
+            </button>
           )}
         </div>
       </div>

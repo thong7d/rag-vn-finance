@@ -56,10 +56,39 @@ test("history does not query by a browser-supplied user ID", async () => {
   assert.equal(urls.at(-1), "/api/sessions?limit=20");
 });
 
+test("history page forwards offset and can be aborted by its owner", async () => {
+  let sent;
+  const api = await apiWith(async (url, options) => {
+    if (url === "/api/identity") return Response.json({ user_id: "guest:server", new_identity: false });
+    sent = { url, options };
+    return Response.json({ sessions: [] });
+  });
+  const controller = new AbortController();
+  await api.fetchSessions(20, { offset: 40, signal: controller.signal });
+  assert.equal(sent.url, "/api/sessions?limit=20&offset=40");
+  controller.abort();
+  assert.equal(sent.options.signal.aborted, true);
+});
+
 test("feedback errors are not reported as successful votes", async () => {
   const api = await apiWith(async (url) => {
     if (url === "/api/identity") return Response.json({ user_id: "guest:server", new_identity: false });
     return Response.json({ detail: { message: "Storage unavailable." } }, { status: 503 });
   });
   await assert.rejects(api.submitFeedback("message", "up"), /503|unavailable/i);
+});
+
+test("aborting while identity is pending prevents the history request", async () => {
+  let resolveIdentity;
+  const urls = [];
+  const api = await apiWith((url) => {
+    urls.push(url);
+    return new Promise((resolve) => { resolveIdentity = resolve; });
+  });
+  const controller = new AbortController();
+  const pending = api.fetchSessions(20, { signal: controller.signal });
+  controller.abort();
+  resolveIdentity(Response.json({ user_id: "guest:server", new_identity: false }));
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(urls, ["/api/identity"]);
 });

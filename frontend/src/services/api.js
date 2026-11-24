@@ -62,10 +62,13 @@ export async function submitFeedback(messageId, vote, comment = "") {
   }));
 }
 
-export async function fetchSessions(limit = 20) {
+export async function fetchSessions(limit = 20, { offset = 0, signal } = {}) {
   await ensureIdentity();
-  return readJSON(await fetch(API_BASE + "/api/sessions?limit=" + limit, {
-    credentials: "same-origin", signal: AbortSignal.timeout(8000), cache: "no-store",
+  signal?.throwIfAborted();
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (offset) params.set("offset", String(offset));
+  return readJSON(await fetch(API_BASE + "/api/sessions?" + params, {
+    credentials: "same-origin", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000), cache: "no-store",
   }));
 }
 

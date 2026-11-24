@@ -13,7 +13,18 @@ The browser cannot choose an owner through query parameters.
 
 Offset pagination does not provide a snapshot across requests. Concurrent inserts or updated
 sessions can shift page boundaries; clients should refresh/deduplicate by ID. This bounded
-API slice does not complete frontend load-more behavior, retention or the O2 storage gate.
+API slice does not complete retention or the O2 storage gate.
+
+The session sidebar now loads additional 20-row pages on demand, deduplicates IDs and stops
+on short pages or the offset cap. Failed pages preserve existing rows and retry the same offset.
+Closing/reopening, changing the user or active session cancels/invalidates old page requests;
+duplicate synchronous clicks cannot start parallel page loads. Message history pagination is
+available through the API; its UI remains separate work.
+
+All 19 frontend unit cases and six isolated Chrome cases pass, including page retry, stale
+responses, duplicate clicks and existing chat/SSE regressions. Vite build and frontend/browser
+lint pass. Browser receipt: evidence/validation/history-ui-20261124. This is local fixture
+acceptance, not hosted deployment or live-provider quality evidence.
 
 After independent review, all 75 local SQL/HTTP cases pass, including equal-timestamp session
 ordering, denied pages with no message query, and default/maximum parameter forwarding.
