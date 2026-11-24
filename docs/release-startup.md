@@ -81,6 +81,24 @@ canaries belong to source 665ddab, before the legacy normalization correction at
 Local tests cover failures before clients exist, corrupted cached bytes, exact deployment
 refusal, complete HTTP handshake, cancellation at download/metadata boundaries, timeout,
 late successful workers, response/transport close, DNS executor ownership and idempotent drain.
-They do not establish real provider quality, image identity, production startup latency or
-FastAPI per-request snapshot behavior. Those gates remain open alongside image/security,
-evaluation, request reservation and serving migration.
+FastAPI now selects release startup when both `RELEASE_DEPLOYMENT_PATH` and
+`RELEASE_DEPLOYMENT_SHA256` are configured. The initializer factory reads the code-owned
+image root's `build-info.json` and actual `uv.lock`, then loads the checksum-pinned deployment
+bundle and captures allowlisted credentials from settings. Neither image identity nor provider
+URLs are inferred from mounted bundle credentials. `RELEASE_CACHE_DIR` defaults to
+`/tmp/finance-news-releases`; a warm cache is still fully reverified.
+
+Lifespan publishes the runtime/release ID and readiness only after initialization completes.
+Configured release failures never initialize or fall back to legacy retrieval, including a
+missing runtime at request time. With no deployment pins, the transitional legacy path remains.
+On shutdown, readiness drops first; retained request drains complete before runtime clients
+close, and DB disposal runs even if closing a client fails. Cancelling a drain preserves its
+real thread ownership; cancelling it before its first execution creates a replacement drain.
+Lifespan checks the cleanup set again so that replacement cannot be missed.
+
+The [request path](release-runtime.md) captures that instance before admission and persists its
+explicit token reservation. Lifecycle tests drive the real initializer with local external
+fixtures as well as failure/cancellation cases; these do not establish real provider quality,
+production startup latency, image/release promotion or hosted shutdown behavior. A fresh image
+build, actual pinned complete startup, latest-source numerical checks and the evaluation/security
+gates remain required before completing D4.

@@ -4,6 +4,7 @@ All values are loaded from environment variables (set in Render dashboard).
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from pydantic import model_validator, Field
 from urllib.parse import urlparse, urlencode, parse_qs, urlunparse
@@ -26,9 +27,14 @@ class Settings(BaseSettings):
     session_secret: str = ""
     admin_api_key: str = ""
     session_ttl_seconds: int = Field(30 * 24 * 3600, ge=60, le=30 * 24 * 3600)
+    release_deployment_path: Path | None = None
+    release_deployment_sha256: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    release_cache_dir: Path = Path("/tmp/finance-news-releases")
 
     @model_validator(mode="after")
     def validate_security(self):
+        if (self.release_deployment_path is None) != (self.release_deployment_sha256 is None):
+            raise ValueError("Release deployment path and checksum must be configured together")
         if self.environment == "production":
             if len(self.session_secret) < 32:
                 raise ValueError("Production SESSION_SECRET must contain at least 32 characters")

@@ -23,5 +23,15 @@ class WorkTracker:
         return await asyncio.shield(task)
 
     async def wait(self):
+        cancelled = None
         while self._tasks:
-            await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+            pending = asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+            while not pending.done():
+                try:
+                    await asyncio.shield(pending)
+                except asyncio.CancelledError as exc:
+                    # Retain this drain until its real threads finish. Cancelling
+                    # an asyncio wrapper cannot stop a synchronous SDK operation.
+                    cancelled = exc
+        if cancelled is not None:
+            raise cancelled

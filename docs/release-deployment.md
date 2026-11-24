@@ -59,4 +59,9 @@ script, hashes and summary receipt belong in tracked evidence.
 Nineteen focused tests cover pins, traversal, missing credentials, independent build mismatch,
 forbidden inline secrets, size limits and strict schema versions. These checks do not close
 D4/C3 or authorize deployment. Complete image identity, latest-source numerical acceptance,
-API snapshot/reservation wiring and quality/security gates remain open.
+actual complete startup and quality/security gates remain open. FastAPI now loads the bundle
+when both `RELEASE_DEPLOYMENT_PATH` and `RELEASE_DEPLOYMENT_SHA256` are set. Its factory reads
+the image-owned build metadata/packaged lock independently, uses `RELEASE_CACHE_DIR` for the
+verified SQLite cache and captures only declared model/retrieval credentials. Missing or wrong
+files fail readiness; configured release startup never selects legacy serving as a fallback.
+These code paths do not make the historical package compatible with a newly built image.

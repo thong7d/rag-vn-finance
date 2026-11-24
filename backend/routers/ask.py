@@ -257,7 +257,8 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
     # Capture once before the first admission/persistence await. All subsequent
     # operations retain this value even if the application pointer changes.
     runtime = getattr(http_request.app.state, "runtime", None)
-    if runtime is not None and not isinstance(runtime, ReleaseRuntime):
+    if ((runtime is not None and not isinstance(runtime, ReleaseRuntime))
+            or (runtime is None and getattr(http_request.app.state, "retrieval_mode", "legacy") == "release")):
         raise HTTPException(503, detail={"code": "RELEASE_UNAVAILABLE", "message": "The release is unavailable."})
     release_id = runtime.release_id if runtime else getattr(http_request.app.state, "release_id", None)
     reservation = runtime.token_reservation(decompose=request.decompose) if runtime else None
@@ -289,11 +290,24 @@ async def ask(request: AskRequest, http_request: Request, guest_id: Annotated[st
         finally:
             if tracker.pending:
                 async def drain():
-                    await tracker.wait()
-                    await lease.release()
-                task = asyncio.create_task(drain(), name="drain-" + request_id)
-                http_request.app.state.cleanup_tasks.add(task)
-                task.add_done_callback(http_request.app.state.cleanup_tasks.discard)
+                    try:
+                        await tracker.wait()
+                    finally:
+                        await lease.release()
+                pending = http_request.app.state.cleanup_tasks
+                def completed(task):
+                    pending.discard(task)
+                    if task.cancelled():
+                        # Cancellation before the first step skips even finally.
+                        # A replacement retains both tracker and idempotent lease.
+                        retain()
+                    elif task.exception() is not None:
+                        logger.error("Request drain failed error_type=%s", type(task.exception()).__name__)
+                def retain():
+                    task = asyncio.create_task(drain(), name="drain-" + request_id)
+                    pending.add(task)
+                    task.add_done_callback(completed)
+                retain()
             else:
                 await lease.release()
 

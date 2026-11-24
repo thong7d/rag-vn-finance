@@ -24,11 +24,11 @@ async def test_collection_probe_does_not_preload_corpus(monkeypatch, count, stat
     initialized = []
     monkeypatch.setattr(main.retrieval_service, "init_retrieval", lambda *args: initialized.append(args))
     if valid:
-        await main.initialize_dependencies(SimpleNamespace())
+        await main.initialize_dependencies(SimpleNamespace(state=SimpleNamespace(retrieval_mode="legacy")))
         assert initialized == [()]
     else:
         with pytest.raises(RuntimeError):
-            await main.initialize_dependencies(SimpleNamespace())
+            await main.initialize_dependencies(SimpleNamespace(state=SimpleNamespace(retrieval_mode="legacy")))
         assert not initialized
     client.scroll.assert_not_awaited()
     client.close.assert_awaited_once()

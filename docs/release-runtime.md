@@ -31,6 +31,7 @@ ASGI tests exercise pointer replacement during admission/persistence, pending-be
 success-before-done, decomposition, cancellation/stream cleanup and empty-source refusal using
 real SQLite transactions with local retrieval/provider fixtures. They are not live model or
 deployment acceptance. An absent runtime still selects the existing legacy request path during
-this transition. The [startup factory](release-startup.md) remains independently tested;
-loading its configuration/image metadata in FastAPI lifespan, publishing the verified pointer,
-and complete startup acceptance are still required before declaring D4 complete.
+this transition. Configured release mode now drives the [startup factory](release-startup.md)
+from FastAPI lifespan and publishes the verified pointer only on success. Actual complete startup,
+new image/release pairing, latest-source numerical checks and quality/security acceptance are
+still required before declaring D4 complete.

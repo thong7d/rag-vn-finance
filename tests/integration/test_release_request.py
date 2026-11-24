@@ -1,5 +1,7 @@
 """ASGI requests retain one verified release across admission and persistence."""
 import importlib
+import asyncio
+import threading
 
 import httpx
 import pytest
@@ -91,6 +93,15 @@ async def test_invalid_runtime_fails_before_persistence(request_app):
     assert request_app.state['provider_snapshots'] == []
 
 
+async def test_configured_release_without_runtime_cannot_fall_back(request_app):
+    request_app.app.state.retrieval_mode = 'release'
+    request_app.app.state.runtime = None
+    result = await drive_ask(request_app)
+    assert result['status'] == 503
+    assert await request_app.snapshot() is None
+    assert request_app.state['provider_snapshots'] == []
+
+
 async def test_release_disconnect_closes_provider_and_records_cancelled(request_app, runtime_case):
     request_app.app.state.runtime = runtime_case.value
     request_app.state['mode'] = 'cancel'
@@ -116,3 +127,57 @@ async def test_empty_release_retrieval_cannot_open_provider(request_app, runtime
     })
     assert request_app.state['provider_snapshots'] == []
     assert (await request_app.snapshot())['status'] == 'failed'
+
+
+@pytest.mark.parametrize('when', ['before_start', 'during_wait'])
+async def test_cancelled_retained_drain_keeps_slot_until_real_worker_finishes(request_app, runtime_case, monkeypatch, when):
+    from rag_release.serving_retrieval import RetrievalResult
+    from services.release_runtime import ReleaseRuntime
+    from tests.integration.test_request_limits import HeldASGIRequest
+    app = request_app.app
+    app.state.runtime = runtime_case.value
+    entered, release = threading.Event(), threading.Event()
+    def work():
+        entered.set()
+        assert release.wait(timeout=5)
+        return RetrievalResult(sources=(), degraded=())
+    async def retrieve(self, question, queries, *, run_sync):
+        return await run_sync(work)
+    monkeypatch.setattr(ReleaseRuntime, 'retrieve', retrieve)
+    if when == 'before_start':
+        create_task = asyncio.create_task
+        cancelled = []
+        def cancel_first_drain(coro, **kwargs):
+            task = create_task(coro, **kwargs)
+            if kwargs.get('name', '').startswith('drain-') and not cancelled:
+                cancelled.append(task)
+                task.cancel()
+            return task
+        monkeypatch.setattr(asyncio, 'create_task', cancel_first_drain)
+    held = None
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://testserver') as client:
+            assert (await client.post('/api/identity')).status_code == 200
+            request = client.build_request('POST', '/api/ask', json={
+                'question': QUESTION, 'session_id': SESSION_ID,
+            })
+            held = await HeldASGIRequest(app, request).start()
+            assert await asyncio.to_thread(entered.wait, 2)
+            await held.close()
+        assert len(app.state.cleanup_tasks) == 1
+        drain = next(iter(app.state.cleanup_tasks))
+        await asyncio.sleep(0)  # Let the retained drain enter its protected wait.
+        if when == 'during_wait':
+            drain.cancel()
+        await asyncio.sleep(0)
+        assert not drain.done() and app.state.admission._active == 1
+        assert drain in app.state.cleanup_tasks
+        release.set()
+        await asyncio.wait_for(asyncio.gather(drain, return_exceptions=True), 2)
+        assert app.state.admission._active == 0
+        assert not app.state.cleanup_tasks
+    finally:
+        release.set()
+        if held is not None:
+            await held.close()
+        await asyncio.gather(*tuple(app.state.cleanup_tasks), return_exceptions=True)
