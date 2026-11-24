@@ -1,7 +1,7 @@
 # Thirty-day history retention contract
 
-Bounded message expiry and expired first-question clearing are implemented; empty-session
-cleanup and scheduled activation remain open.
+Bounded message expiry, expired first-question clearing and empty-session cleanup are
+implemented; scheduled activation remains open.
 
 Use a single timezone-aware UTC cutoff computed as run time minus 30 days. The boundary
 is strict: records exactly at the cutoff remain. Cleanup must not use client-supplied time
@@ -49,3 +49,12 @@ caller rollback, and uses locked batches for PostgreSQL workers. It neither dele
 nor changes their messages. Focused coverage now passes 23 SQLite cases and 25 isolated
 PostgreSQL cases, with separate dirty-session, rollback and concurrent question-worker checks.
 Byte-preserved receipts are in evidence/validation/retention-questions-20261124.
+
+`prune_empty_sessions` removes only verified sessions with updated_at strictly before the
+cutoff and no messages. Write-mode locks selected parents with FOR UPDATE SKIP LOCKED and
+rechecks emptiness in DELETE. It shares dry-run, validation and caller-transaction guarantees.
+Thirty-two SQLite and thirty-six isolated PostgreSQL cases pass. A writer holding a parent
+FK lock causes cleanup to skip that session; a separate cleaner-first rollback case preserves
+the writer's parent/message. Its task-incompletion observation does not independently prove a
+PostgreSQL lock-wait state. Evidence: evidence/validation/retention-empty-20261124. Scheduling,
+least-privilege job credentials and operational production proof remain open.

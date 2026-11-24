@@ -5,13 +5,49 @@ import pytest
 from sqlalchemy import select
 
 from db.models import ChatMessage, ChatSession, UserFeedback
-from services.retention import expire_messages, clear_session_questions
+from services.retention import expire_messages, clear_session_questions, prune_empty_sessions
 from tests.integration.test_history_ownership import (
     history_db as history_db, MESSAGE_A, MESSAGE_B, LEGACY_MESSAGE_A, OWNER_A,
     SESSION_A, SESSION_B, EMPTY_A, LEGACY_A,
 )
 
 NOW = datetime(2026, 11, 24, tzinfo=timezone.utc)
+
+
+async def test_empty_session_cleanup_drains_bounded_batches(history_db):
+    async with history_db.factory() as session:
+        for key in ('empty-batch-one', 'empty-batch-two'):
+            session.add(ChatSession(id=key, user_id=OWNER_A, owner_verified=True,
+                                    created_at=NOW-timedelta(days=31), updated_at=NOW-timedelta(days=31)))
+        await session.commit()
+    for expected in (1, 1, 1, 0):
+        async with history_db.factory() as session:
+            assert await prune_empty_sessions(session, now=NOW, limit=1, dry_run=False) == expected
+            await session.commit()
+
+
+async def test_only_inactive_verified_empty_sessions_are_pruned(history_db):
+    async with history_db.factory() as session:
+        legacy = await session.get(ChatSession, LEGACY_A)
+        session.add(ChatSession(id='empty-legacy-retention', user_id=OWNER_A, owner_verified=False,
+                               created_at=legacy.created_at, updated_at=legacy.updated_at))
+        session.add(ChatSession(id='empty-recent-retention', user_id=OWNER_A, owner_verified=True,
+                               created_at=NOW, updated_at=NOW-timedelta(days=30)))
+        await session.commit()
+    async with history_db.factory() as session:
+        assert await prune_empty_sessions(session, now=NOW) == 1
+        assert await session.get(ChatSession, EMPTY_A) is not None
+        assert await prune_empty_sessions(session, now=NOW, dry_run=False) == 1
+        await session.rollback()
+    async with history_db.factory() as session:
+        assert await session.get(ChatSession, EMPTY_A) is not None
+        assert await prune_empty_sessions(session, now=NOW, dry_run=False) == 1
+        await session.commit()
+    async with history_db.factory() as session:
+        assert await session.get(ChatSession, EMPTY_A) is None
+        for key in (SESSION_A, LEGACY_A, 'empty-legacy-retention', 'empty-recent-retention'):
+            assert await session.get(ChatSession, key) is not None
+        assert await prune_empty_sessions(session, now=NOW, dry_run=False) == 0
 
 
 async def test_expired_first_questions_clear_without_refreshing_session_or_legacy(history_db):
@@ -43,7 +79,7 @@ async def test_expired_first_questions_clear_without_refreshing_session_or_legac
         assert await session.get(ChatMessage, MESSAGE_A) is not None
 
 
-@pytest.mark.parametrize('operation', [expire_messages, clear_session_questions])
+@pytest.mark.parametrize('operation', [expire_messages, clear_session_questions, prune_empty_sessions])
 async def test_dry_run_does_not_autoflush_pending_changes(history_db, operation):
     from sqlalchemy import event
     writes = []
@@ -66,7 +102,7 @@ async def test_dry_run_does_not_autoflush_pending_changes(history_db, operation)
     {'now': NOW.replace(tzinfo=None)}, {'limit': 0}, {'limit': 1001},
     {'limit': True}, {'limit': 1.5}, {'dry_run': 'false'},
 ])
-@pytest.mark.parametrize('operation', [expire_messages, clear_session_questions])
+@pytest.mark.parametrize('operation', [expire_messages, clear_session_questions, prune_empty_sessions])
 async def test_invalid_retention_arguments_cannot_issue_sql(history_db, overrides, operation):
     from sqlalchemy import event
     statements = []
