@@ -196,7 +196,7 @@ async def save_feedback(
         raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "Feedback storage unavailable."}) from None
 
 
-async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
+async def get_user_sessions(user_id: str, limit: int = 20, offset: int = 0) -> list[dict]:
     """Fetch recent chat sessions for a specific user ID."""
     if not db_engine.is_db_enabled():
         return []
@@ -209,8 +209,8 @@ async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
             stmt = (
                 select(ChatSession)
                 .where(ChatSession.user_id == user_id, ChatSession.owner_verified.is_(True))
-                .order_by(ChatSession.updated_at.desc())
-                .limit(limit)
+                .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+                .limit(limit).offset(offset)
             )
             result = await db_session.execute(stmt)
             sessions = result.scalars().all()
@@ -229,7 +229,7 @@ async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
         return []
 
 
-async def get_session_messages(session_id: str, user_id: str) -> list[dict]:
+async def get_session_messages(session_id: str, user_id: str, limit: int = 100, offset: int = 0) -> list[dict]:
     if not db_engine.is_db_enabled():
         raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "History storage unavailable."})
     from sqlalchemy import select
@@ -238,7 +238,7 @@ async def get_session_messages(session_id: str, user_id: str) -> list[dict]:
             await _owned_session(session, session_id, user_id)
             result = await session.execute(
                 select(ChatMessage).where(ChatMessage.session_id == session_id)
-                .order_by(ChatMessage.created_at.asc()).limit(100)
+                .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc()).limit(limit).offset(offset)
             )
             return [{
                 "message_id": m.id, "session_id": m.session_id, "question": m.question,

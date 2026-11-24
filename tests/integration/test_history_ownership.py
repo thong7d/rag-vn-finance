@@ -160,6 +160,53 @@ async def test_verified_empty_session_returns_empty_history(history_db):
     assert messages == []
 
 
+async def test_session_pagination_remains_owner_scoped(history_db):
+    async with history_db.factory() as session:
+        for session_id in (SESSION_A, EMPTY_A):
+            row = await session.get(ChatSession, session_id)
+            row.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        await session.commit()
+    all_rows = await audit_logger.get_user_sessions(OWNER_A)
+    assert [row['session_id'] for row in all_rows] == sorted([SESSION_A, EMPTY_A], reverse=True)
+    pages = [await audit_logger.get_user_sessions(OWNER_A, limit=1, offset=i)
+             for i in range(len(all_rows) + 1)]
+    assert [row for page in pages for row in page] == all_rows
+    assert pages[-1] == []
+
+
+async def test_message_pagination_keeps_stable_order_for_equal_timestamps(history_db):
+    async with history_db.factory() as session:
+        existing = await session.get(ChatMessage, MESSAGE_A)
+        existing.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        session.add_all([ChatMessage(id=str(uuid.uuid4()), session_id=SESSION_A,
+                                    question='Pagination fixture', answer='',
+                                    created_at=existing.created_at) for _ in range(3)])
+        await session.commit()
+    rows = await audit_logger.get_session_messages(SESSION_A, OWNER_A)
+    pages = [await audit_logger.get_session_messages(SESSION_A, OWNER_A, limit=1, offset=i)
+             for i in range(5)]
+    assert [row for page in pages for row in page] == rows
+    assert [row['message_id'] for row in rows] == sorted(row['message_id'] for row in rows)
+    with pytest.raises(HTTPException) as denied:
+        await audit_logger.get_session_messages(SESSION_B, OWNER_A, limit=1, offset=1)
+    assert denied.value.status_code == 404
+
+
+@pytest.mark.parametrize('session_id', [SESSION_B, LEGACY_A, LEGACY_B, MISSING_SESSION])
+async def test_denied_message_page_never_queries_messages(history_db, session_id):
+    statements = []
+    def record(_connection, _cursor, statement, _parameters, _context, _many):
+        statements.append(statement.lower())
+    event.listen(history_db.engine.sync_engine, 'before_cursor_execute', record)
+    try:
+        with pytest.raises(HTTPException) as denied:
+            await audit_logger.get_session_messages(session_id, OWNER_A, limit=1, offset=7)
+        assert denied.value.status_code == 404
+        assert not any('chat_messages' in statement for statement in statements)
+    finally:
+        event.remove(history_db.engine.sync_engine, 'before_cursor_execute', record)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("session_id", [SESSION_B, LEGACY_A, LEGACY_B, MISSING_SESSION])
 async def test_foreign_legacy_and_missing_history_are_not_found(history_db, session_id):

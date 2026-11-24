@@ -42,10 +42,10 @@ def security_app(monkeypatch):
     admin = importlib.import_module("routers.admin")
     ask = importlib.import_module("routers.ask")
 
-    async def list_sessions(user_id, limit=20):
+    async def list_sessions(user_id, limit=20, offset=0):
         return [{"id": SESSION_ID, "user_id": user_id}]
 
-    async def list_messages(session_id, user_id=None):
+    async def list_messages(session_id, user_id=None, limit=100, offset=0):
         return [{"id": MESSAGE_ID, "session_id": session_id, "user_id": user_id}]
 
     async def submit_feedback(message_id, user_id, vote, comment=None):
@@ -230,6 +230,36 @@ async def test_message_lookup_receives_authenticated_owner(security_app):
 
     assert response.status_code == 200
     assert response.json()["messages"][0]["user_id"] == owner
+
+
+@pytest.mark.parametrize('path', ['/api/sessions', f'/api/sessions/{SESSION_ID}/messages'])
+@pytest.mark.parametrize('params', [{'limit': 0}, {'limit': 101}, {'offset': -1}, {'offset': 10001}])
+async def test_history_pagination_rejects_out_of_bounds_before_storage(security_app, path, params):
+    async with client_for(security_app.app) as client:
+        assert (await client.post('/api/identity')).status_code == 200
+        assert (await client.get(path, params=params)).status_code == 422
+    security_app.session_lookup.assert_not_awaited()
+    security_app.message_lookup.assert_not_awaited()
+
+
+async def test_history_pagination_passes_only_authenticated_owner(security_app):
+    async with client_for(security_app.app) as client:
+        owner = (await client.post('/api/identity')).json()['user_id']
+        params = {'limit': 3, 'offset': 7, 'user_id': VICTIM_ID}
+        assert (await client.get('/api/sessions', params=params)).status_code == 200
+        assert (await client.get(f'/api/sessions/{SESSION_ID}/messages', params=params)).status_code == 200
+    security_app.session_lookup.assert_awaited_once_with(user_id=owner, limit=3, offset=7)
+    security_app.message_lookup.assert_awaited_once_with(session_id=SESSION_ID, user_id=owner, limit=3, offset=7)
+
+
+@pytest.mark.parametrize('params,limit,offset', [({}, None, 0), ({'limit': 100, 'offset': 10000}, 100, 10000)])
+async def test_history_pagination_defaults_and_maximums(security_app, params, limit, offset):
+    async with client_for(security_app.app) as client:
+        owner = (await client.post('/api/identity')).json()['user_id']
+        assert (await client.get('/api/sessions', params=params)).status_code == 200
+        assert (await client.get(f'/api/sessions/{SESSION_ID}/messages', params=params)).status_code == 200
+    security_app.session_lookup.assert_awaited_once_with(user_id=owner, limit=limit or 20, offset=offset)
+    security_app.message_lookup.assert_awaited_once_with(session_id=SESSION_ID, user_id=owner, limit=limit or 100, offset=offset)
 
 
 @pytest.mark.asyncio
