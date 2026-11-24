@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "counts": {
+    "tests": 405,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python": "3.11.17",
+  "ruff_passed": true,
+  "source_commit": "17dbe542aa46b60cf1ca7d088501f9a5fba3cfeb",
+  "command": "python -m pytest -q --tb=short --junitxml=.artifacts/test-reports/backend-retriever-20261116.xml",
+  "junit_sha256": "51bf6fd39e7b2ccca07e01138f1185ec1b9db7b43b680dc0b0842170931a9b1a",
+  "source_map_sha256": "6edac31bed3816b58a250d815d2715065ef04295a2128685dccbf08e537d5e07",
+  "limits": "Local backend contracts; real model/provider quality, complete startup/API wiring, current image/deployment and security acceptance remain open."
+}

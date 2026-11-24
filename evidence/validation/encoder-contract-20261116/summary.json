@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "counts": {
+    "tests": 477,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python": "3.11.17",
+  "ruff_passed": true,
+  "ruff_command": "ruff check backend rag_release tests/unit tests/integration tests/operational tests/browser tests/support embedding_space",
+  "command": "python -m pytest -q --tb=short --junitxml=.artifacts/test-reports/backend-encoder-contract-20261116.xml",
+  "junit_sha256": "f155296b5398e6b66c73360d91cf4d1d26732a176290792f6960d9a261d9f794",
+  "source_map_sha256": "cee96b1be12f755e59373b2bf140a93db7f079b85f49a2d743063446c861e675",
+  "base_git_commit": "dceccfbdf4d574e7e25ffde710ffeb24c1a3491f",
+  "source_state": "Exact tested worktree bytes; base commit identifies parent of this implementation increment.",
+  "limits": "Pure client/CPU Space contracts; actual dependency install, GPU canaries, serving lifecycle wiring, image/quality/SLO/security acceptance remain open. Public upload rejected; approval pending."
+}

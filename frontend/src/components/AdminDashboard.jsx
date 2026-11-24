@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { useEffect, useState, useRef } from "react";
+import { fetchAdminMetrics } from "../services/api";
 
 /**
  * AdminDashboard — Enterprise Observability & Monitoring Modal.
@@ -16,26 +15,35 @@ export default function AdminDashboard({ isOpen, onClose }) {
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [credential, setCredential] = useState("");
+  const requestRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen) {
-      loadMetrics();
+    if (!isOpen) {
+      requestRef.current?.abort();
+      setCredential("");
+      setMetrics(null);
+      setError(null);
+      setLoading(false);
     }
+    return () => requestRef.current?.abort();
   }, [isOpen]);
 
-  const loadMetrics = async () => {
+  const loadMetrics = async (event) => {
+    event.preventDefault();
+    if (!credential.trim()) return;
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch(`${API_BASE}/api/admin/metrics`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      setMetrics(data);
-    } catch (err) {
-      console.error("Failed to load admin metrics:", err);
-      setError("Failed to fetch observability metrics. Make sure backend is running with DATABASE_URL.");
+      const data = await fetchAdminMetrics(credential, { signal: controller.signal });
+      if (!controller.signal.aborted) setMetrics(data);
+    } catch {
+      if (!controller.signal.aborted) setError("Access denied or service unavailable. Check your access key and try again.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
@@ -54,6 +62,12 @@ export default function AdminDashboard({ isOpen, onClose }) {
         </div>
 
         <div className="admin-body">
+          <form onSubmit={loadMetrics} className="feedback-comment-form">
+            <label htmlFor="admin-key">Access key</label>
+            <input id="admin-key" type="password" autoComplete="off" value={credential}
+              onChange={(event) => setCredential(event.target.value)} className="feedback-comment-input" />
+            <button type="submit" className="feedback-submit-btn" disabled={loading || !credential.trim()}>Load metrics</button>
+          </form>
           {loading ? (
             <div className="admin-loading">Loading metrics from PostgreSQL...</div>
           ) : error ? (

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "image_id": "sha256:70e4bba91455e141e8591445ca2eb07d635e97a17b1eacac5239f3ab110dab06",
+  "base_image": "python:3.11.18-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39",
+  "scanner": "Docker Scout 1.28.0",
+  "runtime_acceptance_passed": 3,
+  "critical": 0,
+  "high": 16,
+  "gate_status": "blocked_unresolved_high",
+  "remaining_cves": [
+    "CVE-2026-112314",
+    "CVE-2026-112320",
+    "CVE-2026-112321",
+    "CVE-2026-112322",
+    "CVE-2026-112323",
+    "CVE-2026-119079",
+    "CVE-2026-119373",
+    "CVE-2026-119374",
+    "CVE-2026-119379",
+    "CVE-2026-53613",
+    "CVE-2026-53615",
+    "CVE-2026-76844",
+    "CVE-2026-78410",
+    "CVE-2026-82560",
+    "CVE-2026-84243",
+    "CVE-2026-85091"
+  ],
+  "removed_cves": [
+    "CVE-2026-109518",
+    "CVE-2026-23949",
+    "CVE-2026-24049",
+    "CVE-2026-84782"
+  ],
+  "report_sha256": {
+    "cves-updated.sarif.json": "cf1799cc12fcd927e37dcc19df69bb77b4a536d3975391173d35f11a7a446566",
+    "sbom-updated.spdx.json": "ea8ce2a49a75150a4ddf865b7c69fa1fddbb4de8016aba6b4b864e69787e95ff",
+    "native-inventory.json": "eececed4a3c3a722a6711b5fa8af4261c1331c4fea9ab2d4376d792f25bda5ea"
+  },
+  "owner": "repository maintainer",
+  "review_due": "2026-11-23"
+}

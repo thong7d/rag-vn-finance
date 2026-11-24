@@ -9,6 +9,8 @@ Usage pattern (fire-and-forget):
 """
 
 import uuid
+from fastapi import HTTPException
+from core.config import get_settings
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -19,28 +21,35 @@ from db.models import ChatMessage, ChatSession
 logger = setup_logger("AuditLogger")
 
 
+async def _owned_session(session, session_id: str, user_id: str, allow_missing: bool = False):
+    row = await session.get(ChatSession, session_id)
+    if row is None and allow_missing:
+        return None
+    if row is None or row.user_id != user_id or not row.owner_verified:
+        raise HTTPException(404, detail={"code": "SESSION_NOT_FOUND", "message": "Conversation not found."})
+    return row
+
+
+async def authorize_session(session_id: str, user_id: str, allow_missing: bool = True) -> None:
+    """Check a supplied session before starting any provider work."""
+    if not db_engine.is_db_enabled():
+        if get_settings().environment != "production" and allow_missing:
+            return
+        raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "History storage unavailable."})
+    async with db_engine.AsyncSessionLocal() as session:
+        await _owned_session(session, session_id, user_id, allow_missing=allow_missing)
+
+
 async def _upsert_session(session, session_id: str, user_id: str, first_question: str) -> None:
-    """Create chat session if not exists, else update updated_at."""
-    from sqlalchemy import select, update
-
-    existing = await session.execute(
-        select(ChatSession).where(ChatSession.id == session_id)
-    )
-    row = existing.scalar_one_or_none()
-
+    row = await _owned_session(session, session_id, user_id, allow_missing=True)
     if row is None:
-        new_session = ChatSession(
-            id=session_id,
-            user_id=user_id,
+        session.add(ChatSession(
+            id=session_id, user_id=user_id, owner_verified=True,
             first_question=first_question[:500] if first_question else None,
-        )
-        session.add(new_session)
+        ))
+        await session.flush()
     else:
-        await session.execute(
-            update(ChatSession)
-            .where(ChatSession.id == session_id)
-            .values(updated_at=datetime.now(timezone.utc))
-        )
+        row.updated_at = datetime.now(timezone.utc)
 
 
 async def log_chat_message(
@@ -151,48 +160,40 @@ async def log_evaluation(
 
 
 async def save_feedback(
-    message_id: str,
-    user_id: str,
-    vote: str,
-    comment: Optional[str] = None,
+    message_id: str, user_id: str, vote: str, comment: Optional[str] = None,
 ) -> dict:
-    """Save or update user feedback (thumbs up/down) for a message."""
     if not db_engine.is_db_enabled():
-        return {"status": "disabled", "message": "Database not configured"}
-
+        raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "Feedback storage unavailable."})
     from db.models import UserFeedback
-    from sqlalchemy import select
 
     try:
-        async with db_engine.AsyncSessionLocal() as db_session:
-            existing = await db_session.execute(
-                select(UserFeedback).where(
-                    UserFeedback.message_id == message_id,
-                    UserFeedback.user_id == user_id,
-                )
-            )
-            row = existing.scalar_one_or_none()
-
-            if row:
-                row.vote = vote
-                if comment is not None:
-                    row.comment = comment
+        async with db_engine.AsyncSessionLocal() as session:
+            message = await session.get(ChatMessage, message_id)
+            if message is None:
+                raise HTTPException(404, detail={"code": "MESSAGE_NOT_FOUND", "message": "Message not found."})
+            await _owned_session(session, message.session_id, user_id)
+            if message.status != "succeeded":
+                raise HTTPException(409, detail={"code": "MESSAGE_INCOMPLETE", "message": "The answer is incomplete."})
+            if session.bind.dialect.name == "postgresql":
+                from sqlalchemy.dialects.postgresql import insert
             else:
-                feedback = UserFeedback(
-                    id=str(uuid.uuid4()),
-                    message_id=message_id,
-                    user_id=user_id,
-                    vote=vote,
-                    comment=comment,
-                )
-                db_session.add(feedback)
-
-            await db_session.commit()
-            logger.info(f"AuditLogger: saved feedback [{vote}] for msg {message_id[:8]}...")
-            return {"status": "ok", "message": "Feedback recorded"}
-    except Exception as e:
-        logger.warning(f"AuditLogger: failed to save feedback: {e}")
-        return {"status": "error", "message": str(e)}
+                from sqlalchemy.dialects.sqlite import insert
+            values = {"vote": vote}
+            if comment is not None:
+                values["comment"] = comment
+            await session.execute(insert(UserFeedback).values(
+                id=str(uuid.uuid4()), message_id=message_id, user_id=user_id,
+                vote=vote, comment=comment,
+            ).on_conflict_do_update(
+                index_elements=["message_id", "user_id"], set_=values,
+            ))
+            await session.commit()
+        return {"status": "ok", "message": "Feedback recorded"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Feedback storage failed error_type=%s", type(exc).__name__)
+        raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "Feedback storage unavailable."}) from None
 
 
 async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
@@ -207,7 +208,7 @@ async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
         async with db_engine.AsyncSessionLocal() as db_session:
             stmt = (
                 select(ChatSession)
-                .where(ChatSession.user_id == user_id)
+                .where(ChatSession.user_id == user_id, ChatSession.owner_verified.is_(True))
                 .order_by(ChatSession.updated_at.desc())
                 .limit(limit)
             )
@@ -228,42 +229,30 @@ async def get_user_sessions(user_id: str, limit: int = 20) -> list[dict]:
         return []
 
 
-async def get_session_messages(session_id: str) -> list[dict]:
-    """Fetch all messages for a given session ID."""
+async def get_session_messages(session_id: str, user_id: str) -> list[dict]:
     if not db_engine.is_db_enabled():
-        return []
-
-    from db.models import ChatMessage
+        raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "History storage unavailable."})
     from sqlalchemy import select
-
     try:
-        async with db_engine.AsyncSessionLocal() as db_session:
-            stmt = (
-                select(ChatMessage)
-                .where(ChatMessage.session_id == session_id)
-                .order_by(ChatMessage.created_at.asc())
+        async with db_engine.AsyncSessionLocal() as session:
+            await _owned_session(session, session_id, user_id)
+            result = await session.execute(
+                select(ChatMessage).where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at.asc()).limit(100)
             )
-            result = await db_session.execute(stmt)
-            messages = result.scalars().all()
-
-            return [
-                {
-                    "message_id": m.id,
-                    "session_id": m.session_id,
-                    "question": m.question,
-                    "answer": m.answer,
-                    "model_used": m.model_used,
-                    "latency_ms": m.latency_ms,
-                    "decompose_enabled": m.decompose_enabled,
-                    "sub_queries": m.sub_queries,
-                    "source_count": m.source_count,
-                    "created_at": m.created_at.isoformat() if m.created_at else None,
-                }
-                for m in messages
-            ]
-    except Exception as e:
-        logger.warning(f"AuditLogger: failed to fetch session messages: {e}")
-        return []
+            return [{
+                "message_id": m.id, "session_id": m.session_id, "question": m.question,
+                "answer": m.answer, "model_used": m.model_used, "latency_ms": m.latency_ms,
+                "status": m.status, "error_code": m.error_code, "request_id": m.request_id, "release_id": m.release_id,
+                "decompose_enabled": m.decompose_enabled, "sub_queries": m.sub_queries,
+                "source_count": m.source_count,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            } for m in result.scalars().all()]
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("History storage failed error_type=%s", type(exc).__name__)
+        raise HTTPException(503, detail={"code": "STORAGE_UNAVAILABLE", "message": "History storage unavailable."}) from None
 
 
 async def get_admin_metrics() -> dict:

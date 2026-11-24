@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "operation": "rollback-space-code",
+  "repo_id": "thong7d/e5-embedding-api",
+  "failed_commit": "60420a1ccbfe6285cb13aaf612e86c8522a87e4c",
+  "restored_source_commit": "7bb019cc3de9138159d29de8b87d84849711c652",
+  "rollback_commit": "14479b0019d861a2b8508e23f8da94e3727956ed",
+  "rolled_back_at": "2026-11-16T10:52:24.094554+00:00",
+  "model_provider_calls": 0,
+  "limits": "Source restored; the subsequent runtime rebuild still needs observation."
+}

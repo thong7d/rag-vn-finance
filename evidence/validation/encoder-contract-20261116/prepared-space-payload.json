@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "operation": "stage-space-code",
+  "repo_id": "thong7d/e5-embedding-api",
+  "repo_type": "space",
+  "visibility": "existing-public",
+  "expected_parent_commit": "7bb019cc3de9138159d29de8b87d84849711c652",
+  "files": {
+    "app.py": {
+      "sha256": "7b9ee87f26e8fb671ee6fc644ef0ad0e4a5ed94877bc22ab8913919f3777c3fa",
+      "size_bytes": 5111
+    },
+    "protocol.py": {
+      "sha256": "7a8df231483b0dc2fc6c4ace9e8f9e6203f3f83eb453ff888c32c4bad46106f7",
+      "size_bytes": 1804
+    },
+    "README.md": {
+      "sha256": "91b44e860f4a67d6ccd50480a339b7603146cb011c18287aa0fca6c8f5cdd45e",
+      "size_bytes": 1261
+    },
+    "pyproject.toml": {
+      "sha256": "66e304078172b022bfec17a87511a997f07166e68645a699b8f51f57420cc94d",
+      "size_bytes": 248
+    },
+    "uv.lock": {
+      "sha256": "c8d7a12a1942a063079a9eb1f7f78ae6d4a4db15ea632197374c0d2211f977b8",
+      "size_bytes": 119695
+    },
+    "requirements.txt": {
+      "sha256": "89cc1db57306d5e8f6476884136c31092fe106dd711c3d444c79c1063ee78ef8",
+      "size_bytes": 33936
+    }
+  },
+  "total_bytes": 162055,
+  "scope": "Only six code/config/lock files. No corpus, vectors, env files, API credentials or chat data.",
+  "status": "prepared-not-uploaded"
+}

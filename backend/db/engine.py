@@ -38,7 +38,7 @@ def init_db() -> bool:
             max_overflow=10,
             # Neon requires SSL; sslmode=require is stripped from async URL
             # (asyncpg uses connect_args instead of URL params for SSL)
-            connect_args={"ssl": True},
+            connect_args={"ssl": settings.database_ssl},
         )
         AsyncSessionLocal = async_sessionmaker(
             bind=engine,
@@ -53,6 +53,16 @@ def init_db() -> bool:
         engine = None
         AsyncSessionLocal = None
         return False
+
+
+async def check_db() -> None:
+    """Probe connectivity and the ownership schema before admitting inference."""
+    from sqlalchemy import text
+    if engine is None:
+        raise RuntimeError("Storage is not initialized")
+    async with engine.connect() as connection:
+        await connection.execute(text("SELECT request_id, status, reserved_tokens FROM chat_messages LIMIT 0"))
+        await connection.execute(text("SELECT reserved_tokens FROM token_budgets LIMIT 0"))
 
 
 async def dispose_db():

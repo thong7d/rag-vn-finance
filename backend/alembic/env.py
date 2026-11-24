@@ -24,7 +24,7 @@ target_metadata = Base.metadata
 def get_url() -> str:
     """Get sync database URL for Alembic migration."""
     settings = get_settings()
-    url = settings.database_url or config.get_main_option("sqlalchemy.url")
+    url = settings.database_migration_url or settings.database_url or config.get_main_option("sqlalchemy.url")
     if not url:
         raise ValueError("DATABASE_URL environment variable is not set.")
 

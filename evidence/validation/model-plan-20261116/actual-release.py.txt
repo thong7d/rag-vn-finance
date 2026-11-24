@@ -1,0 +1,62 @@
+"""Read-only configuration verification; no provider inference is performed."""
+import asyncio
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "backend")]
+from dotenv import dotenv_values
+from rag_release.manifest import ReleaseManifest, canonical_bytes, file_sha256
+from rag_release.model_plan import ReleaseModelPlan
+from rag_release.prompts import RAG_SYSTEM_PROMPT, build_user_prompt, build_decomposition_prompt
+from services.generation import stream_answer
+
+manifest_path = Path(".artifacts/releases/historical-serving-v2-01/manifest.json")
+manifest = ReleaseManifest.model_validate_json(manifest_path.read_bytes())
+plan = ReleaseModelPlan.from_manifest(manifest, credentials=dotenv_values("backend/.env"))
+references = json.loads(Path(".artifacts/encoder/pinned-space-20261116/canaries.json").read_text(encoding="utf-8"))
+if references["release_id"] != manifest.release_id:
+    raise ValueError("Reference corpus differs from selected model plan")
+question = "Kết quả kinh doanh của HPG trong năm 2024?"
+sources = [{"chunk_id": item["chunk_id"], "text": item["text"]} for item in references["references"]]
+user_prompt = build_user_prompt(
+    question, [source["text"] for source in sources],
+    max_bytes=manifest.prompts.max_input_bytes - len(RAG_SYSTEM_PROMPT.encode("utf-8")),
+)
+generation_bytes = len((RAG_SYSTEM_PROMPT + user_prompt).encode("utf-8"))
+decomposition_bytes = len(build_decomposition_prompt(question).encode("utf-8"))
+assert generation_bytes <= manifest.prompts.max_input_bytes
+assert decomposition_bytes <= manifest.prompts.max_input_bytes
+async def verify_prefix():
+    iterator = stream_answer(question, sources, plan=plan.generation)
+    try:
+        first = await anext(iterator)
+        if not first.startswith("event: sources\n"):
+            raise ValueError("Generation contract no longer emits sources before provider use")
+    finally:
+        await iterator.aclose()
+asyncio.run(verify_prefix())
+report = {
+    "schema_version":1,"operation":"verify-release-model-plan-offline",
+    "verified_at":datetime.now(timezone.utc).isoformat(),
+    "release_id":manifest.release_id,"manifest_sha256":file_sha256(manifest_path),
+    "provider_count":len(plan.generation.providers),
+    "providers":[{"name":item.spec.name,"provider":item.spec.provider,"model":item.spec.model,
+                  "timeout_seconds":item.spec.timeout_seconds} for item in plan.generation.providers],
+    "decomposition":{"provider":plan.decomposition.provider.spec.provider,
+                     "model":plan.decomposition.provider.spec.model,
+                     "timeout_seconds":plan.decomposition.provider.spec.timeout_seconds,
+                     "max_output_tokens":plan.decomposition.spec.max_output_tokens},
+    "reservation_without_decomposition":plan.token_reservation(decompose=False),
+    "reservation_with_decomposition":plan.token_reservation(decompose=True),
+    "actual_generation_prompt_bytes":generation_bytes,"actual_decomposition_prompt_bytes":decomposition_bytes,
+    "source_ids":[source["chunk_id"] for source in sources],
+    "model_provider_calls":0,"sources_prefix_before_provider_use":True,
+    "model_plan_sha256":file_sha256("rag_release/model_plan.py"),
+    "script_sha256":file_sha256(__file__),
+    "limits":"Offline config/credential presence, prompt hashes/envelopes and SSE prefix only. No credential authorization, real provider inference, ASGI runtime selection or serving promotion verified.",
+}
+out=Path(".artifacts/model-plan/historical-serving-v2-01")
+out.mkdir(parents=True,exist_ok=True)
+(out/"report.json").write_bytes(canonical_bytes(report))
+print(json.dumps(report,ensure_ascii=True))

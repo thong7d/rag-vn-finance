@@ -7,6 +7,7 @@ Returns list of dicts:
 """
 
 import re
+import threading
 from typing import Any
 
 import cohere
@@ -20,6 +21,7 @@ from core.logging import setup_logger
 from core.metrics import rag_retrieval_latency_seconds
 from services.sqlite_loader import get_sqlite_path
 from services.embedding import OpenRouterEmbeddingAPI
+from rag_release.ranking import reciprocal_rank_fusion
 
 logger = setup_logger("RetrievalService")
 
@@ -28,34 +30,37 @@ _qdrant_client: QdrantClient | None = None
 _embedding_model: OpenRouterEmbeddingAPI | None = None
 _chunk_cache: dict[str, dict] = {}  # bounded in-memory cache: chunk_id → {text, title, url}
 _MAX_CACHE_SIZE = 2000
+_cache_lock = threading.Lock()
 
 
-def _cache_chunk_payload(chunk_id: str, payload: dict) -> None:
+def _cache_chunk_payload(chunk_id: str, payload: dict, *, client=None) -> dict[str, str]:
     """Store chunk payload in a bounded cache (prevent unbounded memory growth)."""
-    global _chunk_cache
-    if chunk_id and chunk_id not in _chunk_cache:
-        if len(_chunk_cache) >= _MAX_CACHE_SIZE:
-            to_remove = list(_chunk_cache.keys())[:500]
-            for k in to_remove:
-                _chunk_cache.pop(k, None)
-        _chunk_cache[chunk_id] = {
-            "text": payload.get("text", ""),
-            "title": payload.get("title", ""),
-            "url": payload.get("url", ""),
-        }
+    meta = {key: payload.get(key, "") if isinstance(payload.get(key, ""), str) else ""
+            for key in ("text", "title", "url")}
+    if chunk_id and meta["text"].strip():
+        with _cache_lock:
+            if client is not None and client is not _qdrant_client:
+                return meta  # A result from a closed/replaced client belongs only to its caller.
+            if chunk_id not in _chunk_cache and len(_chunk_cache) >= _MAX_CACHE_SIZE:
+                for key in list(_chunk_cache)[:min(500, _MAX_CACHE_SIZE)]:
+                    _chunk_cache.pop(key, None)
+            _chunk_cache[chunk_id] = dict(meta)
+    return meta
 
 
 def get_chunk_meta(chunk_ids: list[str]) -> dict[str, dict]:
     """Fetch chunk metadata on-demand for specific IDs, using Qdrant filter if needed."""
-    global _chunk_cache, _qdrant_client
     settings = get_settings()
-
-    missing = [cid for cid in chunk_ids if cid and (cid not in _chunk_cache or not _chunk_cache[cid].get("text"))]
-    if missing and _qdrant_client is not None:
+    # Retain this request's snapshot independently of cache eviction by other workers.
+    with _cache_lock:
+        result = {cid: dict(_chunk_cache.get(cid, {})) for cid in chunk_ids}
+        client = _qdrant_client
+    missing = [cid for cid in result if cid and not result[cid].get("text")]
+    if missing and client is not None:
         try:
             from qdrant_client.models import Filter, FieldCondition, MatchAny
             scroll_filter = Filter(must=[FieldCondition(key="chunk_id", match=MatchAny(any=missing))])
-            pts, _ = _qdrant_client.scroll(
+            pts, _ = client.scroll(
                 collection_name=f"vn_finance_{settings.chunk_strategy}",
                 scroll_filter=scroll_filter,
                 limit=len(missing),
@@ -63,13 +68,14 @@ def get_chunk_meta(chunk_ids: list[str]) -> dict[str, dict]:
                 with_vectors=False,
             )
             for p in pts:
-                cid = p.payload.get("chunk_id", "")
-                if cid:
-                    _cache_chunk_payload(cid, p.payload)
+                payload = p.payload or {}
+                cid = payload.get("chunk_id", "")
+                if cid in result:
+                    result[cid] = _cache_chunk_payload(cid, payload, client=client)
         except Exception as e:
-            logger.warning(f"On-demand chunk metadata lookup error: {e}")
+            logger.warning("On-demand metadata lookup failed error_type=%s", type(e).__name__)
 
-    return {cid: _chunk_cache.get(cid, {}) for cid in chunk_ids}
+    return result
 
 
 def tokenize_vi(text: str) -> list[str]:
@@ -88,16 +94,28 @@ def init_retrieval(chunk_meta: dict[str, dict] | None = None):
 
     settings = get_settings()
 
-    logger.info(f"Connecting to Qdrant Cloud: {settings.qdrant_url}")
-    _qdrant_client = QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key)
+    logger.info("Initializing retrieval clients")
+    _qdrant_client = QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key or None,
+                                  timeout=10, check_compatibility=False)
     _embedding_model = OpenRouterEmbeddingAPI()
+    with _cache_lock:
+        _chunk_cache.clear()
     if chunk_meta:
-        for k, v in list(chunk_meta.items())[:_MAX_CACHE_SIZE]:
-            _chunk_cache[k] = v
+        for key, payload in list(chunk_meta.items())[:_MAX_CACHE_SIZE]:
+            _cache_chunk_payload(key, payload)
 
-    collection_name = f"vn_finance_{settings.chunk_strategy}"
-    info = _qdrant_client.get_collection(collection_name)
-    logger.info(f"Qdrant collection '{collection_name}': {info.points_count} points")
+def close_retrieval() -> None:
+    global _qdrant_client, _embedding_model
+    with _cache_lock:
+        client, embedding = _qdrant_client, _embedding_model
+        _qdrant_client, _embedding_model = None, None
+        _chunk_cache.clear()
+    try:
+        if client is not None:
+            client.close()
+    finally:
+        if embedding is not None:
+            embedding.close()
 
 
 def _dense_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
@@ -105,9 +123,13 @@ def _dense_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
     collection_name = f"vn_finance_{settings.chunk_strategy}"
     t0 = time.perf_counter()
 
-    query_emb = _embedding_model.encode([query])[0].tolist()
+    with _cache_lock:
+        client, embedding = _qdrant_client, _embedding_model
+    if client is None or embedding is None:
+        raise RuntimeError("Retrieval is not initialized")
+    query_emb = embedding.encode([query])[0].tolist()
 
-    results = _qdrant_client.query_points(
+    results = client.query_points(
         collection_name=collection_name,
         query=query_emb,
         limit=top_k,
@@ -121,7 +143,7 @@ def _dense_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
         if hit.payload and "chunk_id" in hit.payload:
             cid = hit.payload["chunk_id"]
             score = float(hit.score) if isinstance(hit.score, (int, float, str)) else 0.0
-            _cache_chunk_payload(cid, hit.payload)
+            _cache_chunk_payload(cid, hit.payload, client=client)
             dense_results.append((cid, score))
 
     return dense_results
@@ -156,8 +178,8 @@ def _sparse_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
         rag_retrieval_latency_seconds.labels(type="sparse").observe(time.perf_counter() - t0)
         return results
     except Exception as e:
-        logger.error(f"SQLite FTS5 query failed: {e}")
-        return []
+        logger.error("Sparse retrieval failed error_type=%s", type(e).__name__)
+        raise
     finally:
         conn.close()
 
@@ -168,12 +190,7 @@ def _rrf(
     k: int,
     top_n: int,
 ) -> list[tuple[str, float]]:
-    scores: dict[str, float] = {}
-    for rank, (cid, _) in enumerate(dense):
-        scores[cid] = scores.get(cid, 0.0) + 1.0 / (k + rank + 1)
-    for rank, (cid, _) in enumerate(sparse):
-        scores[cid] = scores.get(cid, 0.0) + 1.0 / (k + rank + 1)
-    return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:top_n]
+    return reciprocal_rank_fusion([dense, sparse], k=k, limit=top_n)
 
 
 def _rerank(query: str, candidates: list[tuple[str, float]], top_n: int) -> list[tuple[str, float]]:
@@ -189,20 +206,19 @@ def _rerank(query: str, candidates: list[tuple[str, float]], top_n: int) -> list
 
     valid_candidates, valid_docs = zip(*valid)
     try:
-        co = cohere.Client(api_key=settings.cohere_api_key)
-        resp = co.rerank(
-            model="rerank-multilingual-v3.0",
-            query=query,
-            documents=list(valid_docs),
-            top_n=top_n,
-        )
+        with cohere.Client(api_key=settings.cohere_api_key, timeout=settings.provider_timeout_seconds) as co:
+            resp = co.rerank(
+                model="rerank-multilingual-v3.0",
+                query=query, documents=list(valid_docs), top_n=top_n,
+                request_options={"max_retries": 0},
+            )
         reranked = [(valid_candidates[r.index][0], r.relevance_score) for r in resp.results]
         logger.info(f"Cohere rerank OK — top-{top_n} from {len(candidates)} candidates")
 
         rag_retrieval_latency_seconds.labels(type="rerank").observe(time.perf_counter() - t0)
         return reranked
     except Exception as e:
-        logger.warning(f"Cohere rerank failed ({e}), falling back to RRF top-{top_n}")
+        logger.warning("Rerank degraded error_type=%s", type(e).__name__)
         return candidates[:top_n]
 
 
@@ -256,13 +272,13 @@ def sparse_retrieve(query: str, top_k: int) -> list[tuple[str, float]]:
     return _sparse_retrieve(query, top_k)
 
 
-def fuse_and_rerank(query: str, dense: list, sparse: list) -> list[dict[str, Any]]:
+def fuse_and_rerank(query: str, rank_lists: list[list[tuple[str, float]]]) -> list[dict[str, Any]]:
     """
-    Public — RRF fusion + Cohere Rerank + build result dicts.
-    Called by ask.py after emitting retrieval progress events.
+    Fuse each query/modality list independently, rerank against the original question,
+    then hydrate source metadata. Called after bounded retrieval completes.
     """
     settings = get_settings()
-    fused = _rrf(dense, sparse, k=settings.rrf_k, top_n=settings.top_k_hybrid)
+    fused = reciprocal_rank_fusion(rank_lists, k=settings.rrf_k, limit=settings.top_k_hybrid)
     reranked = _rerank(query, fused, top_n=settings.top_k_rerank)
     cids = [cid for cid, _ in reranked]
     meta_map = get_chunk_meta(cids)

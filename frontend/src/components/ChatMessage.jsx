@@ -12,7 +12,7 @@ import { submitFeedback } from "../services/api";
  *   messageId: string | null
  *   userId: string
  */
-export default function ChatMessage({ answer, isStreaming, model, messageId, userId }) {
+export default function ChatMessage({ answer, isStreaming, model, messageId }) {
   const isEmpty = !answer;
   const [voted, setVoted] = useState(null); // "up" | "down" | null
   const [showCommentBox, setShowCommentBox] = useState(false);
@@ -35,7 +35,7 @@ export default function ChatMessage({ answer, isStreaming, model, messageId, use
     if (!messageId) return;
     setIsSubmitting(true);
     try {
-      await submitFeedback(messageId, userId, voteType, comment);
+      await submitFeedback(messageId, voteType, comment);
       setFeedbackSent(true);
     } catch (e) {
       console.error("Failed to submit feedback:", e);

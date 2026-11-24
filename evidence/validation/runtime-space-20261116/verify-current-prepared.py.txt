@@ -1,0 +1,174 @@
+"""Bounded acceptance against actual release vectors; no raw text/vector output."""
+import numpy as np
+from types import SimpleNamespace
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd()))
+from dotenv import dotenv_values
+from gradio_client import Client
+from huggingface_hub import HfApi
+
+from rag_release.chunk_config import ChunkBuildConfig
+from rag_release.chunking import Chunk
+from rag_release.encoder_gateway import EncoderContract, PassageCanary, VerifiedQueryEncoder
+from rag_release.manifest import ReleaseManifest, canonical_bytes, canonical_hash, file_sha256
+from rag_release.sparse import VerifiedSparseArtifact
+from rag_release.vector_source import read_vectors
+
+REPO = "thong7d/e5-embedding-api"
+STAGING = Path(".local/embedding-space-20261116-v4")
+OUTPUT = Path(".artifacts/encoder/pinned-space-20261116-v4")
+OUTPUT.mkdir(parents=True, exist_ok=True)
+manifest = ReleaseManifest.model_validate_json(
+    Path(".artifacts/releases/historical-serving-v2-01/manifest.json").read_bytes()
+)
+profile = json.loads((STAGING / "payload-report.json").read_text(encoding="utf-8"))
+receipt = json.loads((STAGING / "publication.json").read_text(encoding="utf-8"))
+if receipt["repo_id"] != REPO or receipt["files"] != profile["files"]:
+    raise ValueError("Space publication receipt mismatch")
+token = dotenv_values("backend/.env").get("HF_TOKEN") or None
+api = HfApi(token=token)
+observed = api.space_info(REPO, timeout=15)
+if (observed.sha != receipt["commit_sha"] or observed.runtime.raw.get("sha") != observed.sha
+        or observed.runtime.raw.get("stage") != "RUNNING"):
+    raise ValueError("Space deployed source differs from publication receipt")
+contract = EncoderContract.for_release(
+    manifest,
+    implementation_sha256=canonical_hash({
+        name: profile["files"][name]["sha256"] for name in ["app.py", "protocol.py"]
+    }),
+    dependency_lock_sha256=profile["files"]["requirements.txt"]["sha256"],
+)
+sparse = VerifiedSparseArtifact(".artifacts/sparse/historical-pinned-01/index.sqlite", manifest=manifest)
+config = ChunkBuildConfig(chunker=manifest.chunker, embedding=manifest.embedding)
+source, report, ordered, matrix = read_vectors(
+    ".artifacts/chunks/historical-pinned-01",
+    ".artifacts/gpu/run-20261116/output-v6/embedding-run/vectors", config=config,
+)
+if source != sparse.chunk_report or report.vectors_sha256 != manifest.qdrant.vectors_sha256:
+    raise ValueError("Canary source differs from the verified release")
+indices = sorted({0, len(ordered) // 2, len(ordered) - 1})
+documents = sparse.hydrate([ordered[index][0] for index in indices])
+canaries, rows = [], []
+for index in indices:
+    identifier = ordered[index][0]
+    chunk = Chunk.model_validate_json(canonical_bytes(documents[identifier]))
+    if canonical_hash(chunk.model_dump(mode="json", exclude={"chunk_id"})) != identifier:
+        raise ValueError("Canary payload content mismatch")
+    canaries.append(PassageCanary(text=chunk.text, vector=tuple(matrix[index].tolist())))
+    rows.append({"row": index, "chunk_id": identifier, "doc_id": chunk.doc_id})
+del matrix
+observed_vectors = {}
+ledger_path = OUTPUT / "inference-ledger.json"
+ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {
+    "schema_version": 1, "space_commit": observed.sha, "maximum_submissions": 4, "submissions": [],
+}
+if (ledger["space_commit"] != observed.sha or ledger["maximum_submissions"] != 4
+        or not isinstance(ledger["submissions"], list) or len(ledger["submissions"]) > 4):
+    raise ValueError("Inference authorization ledger differs from this deployment")
+
+
+class BudgetedClient:
+    def __init__(self, delegate):
+        self.delegate = delegate
+
+    def submit(self, *, api_name, **kwargs):
+        legacy_nonempty = api_name == "/encode" and bool(kwargs.get("text", "").strip())
+        if legacy_nonempty and kwargs["text"] != "passage: " + canaries[0].text:
+            raise ValueError("Only the declared legacy passage is authorized")
+        key = None
+        if api_name == "/encode_pinned" or legacy_nonempty:
+            if len(ledger["submissions"]) >= 4:
+                raise ValueError("Four-inference authorization budget exhausted")
+            key = canonical_hash(kwargs)
+            ledger["submissions"].append({
+                "input_sha256": key, "kind": kwargs.get("kind", "legacy-passage"),
+                "submitted_at": datetime.now(timezone.utc).isoformat(),
+            })
+            temporary = ledger_path.with_suffix(".tmp")
+            temporary.write_bytes(canonical_bytes(ledger))
+            temporary.replace(ledger_path)
+        job = self.delegate.submit(api_name=api_name, **kwargs)
+        if key is None:
+            return job
+        def result(*, timeout):
+            raw = job.result(timeout=timeout)
+            payload = json.loads(raw) if isinstance(raw, str) else raw
+            # Persist results before downstream validation so a later failure does not
+            # discard numerical evidence or require another inference.
+            with (OUTPUT / "observations.jsonl").open("ab") as stream:
+                stream.write(canonical_bytes({
+                    "input_sha256": key, "api_name": api_name, "response": payload,
+                }) + b"\n")
+            values = payload["vector"] if api_name == "/encode_pinned" else payload
+            observed_vectors[key] = np.asarray(values, dtype=np.float64)
+            return raw
+        return SimpleNamespace(result=result, cancel=job.cancel)
+
+    def close(self):
+        self.delegate.close()
+
+
+client = BudgetedClient(Client(REPO, token=token, max_workers=1, httpx_kwargs={"timeout": 10},
+                verbose=False, analytics_enabled=False))
+started = time.monotonic()
+try:
+    runtime_job = client.submit(api_name="/runtime")
+    runtime_raw = runtime_job.result(timeout=15)
+    runtime = json.loads(runtime_raw) if isinstance(runtime_raw, str) else runtime_raw
+    if (runtime["implementation_sha256"] != contract.implementation_sha256 or runtime.get("dependency_check_passed") is not True):
+        raise ValueError("Runtime implementation differs from the reviewed source")
+    encoder = VerifiedQueryEncoder(
+        client, manifest=manifest, contract=contract, canaries=tuple(canaries),
+        timeout_seconds=15.0,
+    )
+    legacy_text = "passage: " + canaries[0].text
+    legacy_raw = client.submit(text=legacy_text, api_name="/encode").result(timeout=15)
+    legacy_values = json.loads(legacy_raw) if isinstance(legacy_raw, str) else legacy_raw
+    legacy_vector = np.asarray(legacy_values, dtype=np.float64)
+    reference = np.asarray(canaries[0].vector, dtype=np.float64)
+    if legacy_vector.shape != (1024,) or not np.isfinite(legacy_vector).all():
+        raise ValueError("Legacy output dimensions or values differ")
+    legacy_norm = float(np.linalg.norm(legacy_vector))
+    legacy_difference = float(np.max(np.abs(legacy_vector - reference)))
+    if abs(legacy_norm - 1.0) > 1e-5 or legacy_difference > 5e-5:
+        raise ValueError("Legacy normalization differs from the original model pipeline")
+    legacy_job = client.submit(text="", api_name="/encode")
+    if legacy_job.result(timeout=15) != []:
+        raise ValueError("Legacy empty input contract changed")
+finally:
+    client.close()
+for row, canary in zip(rows, canaries, strict=True):
+    actual = observed_vectors[canonical_hash({"text": canary.text, "kind": "passage"})]
+    reference = np.asarray(canary.vector, dtype=np.float64)
+    row["maximum_component_difference"] = float(np.max(np.abs(actual - reference)))
+    row["cosine_similarity"] = float(np.dot(actual, reference) / (
+        np.linalg.norm(actual) * np.linalg.norm(reference)
+    ))
+    row["observed_norm"] = float(np.linalg.norm(actual))
+result = {
+    "schema_version": 1, "operation": "verify-pinned-encoder-space",
+    "verified_at": datetime.now(timezone.utc).isoformat(),
+    "repo_id": REPO, "space_commit": observed.sha, "release_id": manifest.release_id,
+    "source_snapshot_sha256": source.chunks_sha256,
+    "vectors_sha256": report.vectors_sha256,
+    "contract": contract.model_dump(mode="json"), "runtime": runtime,
+    "canaries": rows, "canary_acceptance": "fixed gateway thresholds passed",
+    "legacy_nonempty_shape": list(legacy_vector.shape),
+    "legacy_nonempty_norm": legacy_norm, "legacy_maximum_component_difference": legacy_difference,
+    "query_inference_this_run": False,
+    "observations_sha256": file_sha256(OUTPUT / "observations.jsonl"),
+    "elapsed_seconds": time.monotonic() - started,
+    "inference_calls": len(ledger["submissions"]), "gpu_allocation_max_seconds": 40,
+    "inference_ledger_sha256": file_sha256(ledger_path),
+    "legacy_empty_input_passed": True,
+    "verification_script_sha256": file_sha256(__file__),
+    "gateway_sha256": file_sha256("rag_release/encoder_gateway.py"),
+    "limits": "Operational metadata and three numerical passage canaries, plus actual legacy nonempty normalization; not cryptographic attestation, retrieval-quality/SLO evidence, or serving promotion.",
+}
+(OUTPUT / "report.json").write_bytes(canonical_bytes(result))
+print(json.dumps(result, ensure_ascii=True))

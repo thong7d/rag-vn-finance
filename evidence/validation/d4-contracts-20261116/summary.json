@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "counts": {
+    "tests": 373,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "python": "3.11.17",
+  "ruff_passed": true,
+  "command": "python -m pytest -q --tb=short --junitxml=.artifacts/test-reports/backend-prompts-20261116.xml",
+  "scope": [
+    "tests/unit",
+    "tests/integration"
+  ],
+  "junit_sha256": "87e798444ea4bef53e19d8b988e0253c79ba9bb8c64d15269ddd296e3f6a5a96",
+  "source_map_sha256": "7acd541183e529f0dd497d432f384ac4cfe5a768497695e59e7a14187f5673fd",
+  "limits": "Local contract/regression proof only; startup binding, real providers, encoder contract, image rebuild and deployment remain open."
+}

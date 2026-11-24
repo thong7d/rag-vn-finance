@@ -4,10 +4,10 @@ Includes: ChatSession, ChatMessage, UserFeedback, EvaluationLog.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, List, Optional
 
-from sqlalchemy import String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func
+from sqlalchemy import CheckConstraint, UniqueConstraint, BigInteger, Date, String, Text, Integer, Float, Boolean, DateTime, ForeignKey, JSON, func, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -22,6 +22,7 @@ class ChatSession(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    owner_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false(), nullable=False)
     first_question: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -36,6 +37,17 @@ class ChatSession(Base):
 class ChatMessage(Base):
     """Stores Q&A pairs, retrieval metadata, and performance metrics."""
     __tablename__ = "chat_messages"
+    __table_args__ = (
+        UniqueConstraint("request_id", name="uq_chat_messages_request_id"),
+        CheckConstraint("status IN ('pending','succeeded','failed','cancelled')", name="ck_chat_message_status"),
+    )
+
+    reserved_tokens: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
+    request_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    release_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="succeeded", server_default="succeeded", nullable=False)
+    error_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     session_id: Mapped[str] = mapped_column(
@@ -58,9 +70,19 @@ class ChatMessage(Base):
     )
 
 
+class TokenBudget(Base):
+    __tablename__ = "token_budgets"
+    __table_args__ = (CheckConstraint("reserved_tokens >= 0", name="ck_token_budget_nonnegative"),)
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    scope: Mapped[str] = mapped_column(String(100), primary_key=True)
+    reserved_tokens: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0", nullable=False)
+
+
 class UserFeedback(Base):
     """Stores user votes (thumbs up/down) and comments on RAG answers."""
     __tablename__ = "user_feedbacks"
+    __table_args__ = (UniqueConstraint("message_id", "user_id", name="uq_feedback_message_user"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     message_id: Mapped[str] = mapped_column(

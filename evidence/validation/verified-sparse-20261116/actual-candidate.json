@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-16",
+  "purpose": "Local sparse resource validation only; manifest constructed from actual artifact reports with declared provider settings, not accepted or promoted for serving. No provider calls.",
+  "sqlite_sha256": "c5b78a218247fdfeb3605ccbbcb43a8afc2f5f7899249dbeb3e6e42659d49ca9",
+  "chunk_count": 51634,
+  "document_count": 9322,
+  "full_hash_calls": 1,
+  "parallel_threads": 4,
+  "search_calls": 20,
+  "hydrate_calls": 20,
+  "hydrated_rows": 100,
+  "startup_seconds": 6.725622599995404,
+  "query_batch_seconds": 1.1024695000014617,
+  "persistent_connection": false,
+  "validator_sha256": "3e3c304647bb2c2e81391d11b5f9563741ccd11290dbd709840fd4bb0dc468cd",
+  "base_git_commit": "30f924cb0a44813bf4848552456989d6250c40be",
+  "limits": "Does not prove encoder/Qdrant startup, provider quality, whole request latency or absence of all filesystem attacks. Requires a trusted immutable artifact path."
+}

@@ -1,54 +1,19 @@
-"""
-decomposer.py — Query decomposition service using Gemini Flash Lite.
-
-Decomposes complex multi-hop questions into 2-3 independent sub-queries
-for parallel retrieval. Falls back to the original question if decomposition
-fails or the question is already simple.
-"""
+"""Bounded query decomposition using the captured provider configuration."""
 
 import json
 import re
 
 from openai import OpenAI
+from pydantic import SecretStr
+from rag_release.manifest import DecompositionSpec, ProviderSpec
+from rag_release.model_plan import BoundProvider, DecompositionPlan
 
 from core.config import get_settings
 from core.logging import setup_logger
 
+from rag_release.prompts import build_decomposition_prompt
+
 logger = setup_logger("Decomposer")
-
-DECOMPOSE_SYSTEM_PROMPT = """You are a query decomposition expert for a Vietnamese financial news RAG system.
-
-Your job: decide whether a question needs to be broken into 2-3 independent sub-questions for parallel retrieval.
-
-DECOMPOSE when the question involves ANY of:
-- Comparing 2+ entities (companies, banks, products, indices)
-- Asking about 2+ time periods (year-over-year, quarterly trends)
-- Asking about both cause AND effect of an event
-- Multiple metrics about the same entity (e.g., both revenue AND profit)
-
-DO NOT DECOMPOSE when:
-- The question asks for exactly ONE fact about ONE entity at ONE time
-- It is already a simple lookup question
-
-Return ONLY a JSON array of strings. No markdown, no explanation.
-
-Examples:
-
-Input: "So sánh lợi nhuận của Vietcombank và BIDV năm 2023, ngân hàng nào tăng trưởng mạnh hơn?"
-Output: ["Lợi nhuận sau thuế của Vietcombank (VCB) năm 2023 là bao nhiêu?", "Lợi nhuận sau thuế của BIDV năm 2023 là bao nhiêu?", "Tăng trưởng lợi nhuận ngân hàng thương mại Việt Nam năm 2023"]
-
-Input: "Doanh thu và lợi nhuận của Tập đoàn Hòa Phát thay đổi như thế nào giữa năm 2022 và 2023?"
-Output: ["Doanh thu và lợi nhuận Hòa Phát năm 2022 là bao nhiêu?", "Doanh thu và lợi nhuận Hòa Phát năm 2023 là bao nhiêu?"]
-
-Input: "Sự cố xử lý sai phạm tại Vạn Thịnh Phát ảnh hưởng thế nào đến thị trường trái phiếu và Ngân hàng SCB?"
-Output: ["Vụ sai phạm của Tập đoàn Vạn Thịnh Phát là gì?", "Tác động của vụ Vạn Thịnh Phát đến thị trường trái phiếu doanh nghiệp", "Tình trạng Ngân hàng SCB sau vụ Vạn Thịnh Phát"]
-
-Input: "Tỷ lệ nợ xấu và bao phủ nợ xấu của VPBank và Techcombank năm 2023 là bao nhiêu?"
-Output: ["Tỷ lệ nợ xấu và bao phủ nợ xấu của VPBank năm 2023", "Tỷ lệ nợ xấu và bao phủ nợ xấu của Techcombank năm 2023"]
-
-Input: "Lợi nhuận Vietcombank quý 1/2023 là bao nhiêu?"
-Output: ["Lợi nhuận Vietcombank quý 1/2023 là bao nhiêu?"]"""
-
 
 
 def _extract_json_array(raw: str) -> str:
@@ -94,55 +59,59 @@ def _extract_json_array(raw: str) -> str:
     return cleaned.strip()
 
 
-
-def decompose_query(question: str) -> list[str]:
-    """
-    Decompose a complex question into sub-queries using Gemma 4 31B.
-
-    Returns a list of 1-3 sub-query strings.
-    Falls back to [question] on any failure.
-    """
+def _legacy_decomposition_plan() -> DecompositionPlan:
+    """Temporary adapter; release-bound calls pass an explicit captured plan."""
     settings = get_settings()
-    max_sub = settings.decompose_max_subqueries
+    secondary = bool(settings.gemini_api_key_2)
+    provider = ProviderSpec(
+        name="Decomposition", provider="google", model="gemma-4-31b-it",
+        key_env="GEMINI_API_KEY_2" if secondary else "GEMINI_API_KEY",
+        timeout_seconds=settings.provider_timeout_seconds,
+    )
+    return DecompositionPlan(
+        provider=BoundProvider(
+            spec=provider, api_key=SecretStr(
+                settings.gemini_api_key_2 if secondary else settings.gemini_api_key or "",
+            ),
+        ),
+        spec=DecompositionSpec(provider=provider, temperature=0.4, max_output_tokens=1024),
+        max_input_bytes=settings.max_input_bytes, max_subqueries=settings.decompose_max_subqueries,
+    )
 
+
+def decompose_query(question: str, *, plan: DecompositionPlan | None = None) -> list[str]:
+    """One bounded provider call; invalid output degrades to the original query."""
+    if not isinstance(question, str) or not question.strip() or len(question) > 4000:
+        raise ValueError("Decomposition needs a bounded nonempty question")
+    client = None
     try:
-        api_key = settings.gemini_api_key_2 if settings.gemini_api_key_2 else settings.gemini_api_key
+        plan = plan if plan is not None else _legacy_decomposition_plan()
+        prompt = build_decomposition_prompt(question)
+        if len(prompt.encode("utf-8")) > plan.max_input_bytes:
+            raise ValueError("Decomposition prompt exceeds the release envelope")
         client = OpenAI(
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-            api_key=api_key,
+            base_url=plan.provider.base_url,
+            api_key=plan.provider.api_key.get_secret_value(),
+            timeout=plan.provider.spec.timeout_seconds, max_retries=0,
         )
-
-        # Merge system prompt into user message: Gemma 4 follows user role more reliably
-        # than a separate system role when using the Google AI Studio OpenAI-compat endpoint.
-        merged_content = f"{DECOMPOSE_SYSTEM_PROMPT}\n\nInput: \"{question}\"\nOutput:"
-
         response = client.chat.completions.create(
-            model="gemma-4-31b-it",
-            messages=[
-                {"role": "user", "content": merged_content},
-            ],
-            temperature=0.4,   # Slightly creative to encourage decomposition decisions
-            max_tokens=1024,   # Increased from 512 — prevents truncated JSON arrays in reasoning models
+            model=plan.provider.spec.model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=plan.spec.temperature, max_tokens=plan.spec.max_output_tokens,
         )
-
-        raw = response.choices[0].message.content.strip()
-        logger.debug(f"Decomposer raw output: {raw[:200]}")
-
-        sub_queries = json.loads(_extract_json_array(raw))
-
-        if not isinstance(sub_queries, list) or len(sub_queries) == 0:
-            logger.warning(f"Decomposer returned invalid format, falling back to original: {raw}")
+        raw = response.choices[0].message.content
+        if not isinstance(raw, str) or len(raw.encode("utf-8")) > 65536:
+            raise ValueError("Invalid decomposition output size")
+        queries = json.loads(_extract_json_array(raw))
+        if not isinstance(queries, list):
             return [question]
-
-        # Cap to max sub-queries
-        sub_queries = [str(q).strip() for q in sub_queries[:max_sub] if str(q).strip()]
-
-        if not sub_queries:
-            return [question]
-
-        logger.info(f"Decomposed into {len(sub_queries)} sub-queries: {sub_queries}")
-        return sub_queries
-
-    except Exception as e:
-        logger.warning(f"Decomposition failed ({e}), falling back to original question")
+        queries = [item.strip()[:1000] for item in queries[:plan.max_subqueries]
+                   if isinstance(item, str) and item.strip()]
+        logger.info("Decomposition complete sub_query_count=%s", len(queries))
+        return queries or [question]
+    except Exception as exc:
+        logger.warning("Decomposition failed error_type=%s", type(exc).__name__)
         return [question]
+    finally:
+        if client is not None:
+            client.close()

@@ -1,279 +1,156 @@
-<div align="center">
+# RAG Finance VN
 
-# 📈 RAG Finance VN
+Vietnamese financial-news retrieval and question answering with FastAPI, React, Qdrant,
+SQLite BM25, Cohere reranking and streamed generation across multiple LLM providers.
 
-**Production-grade Retrieval-Augmented Generation system for Vietnamese financial news**
+The `feature/production-platform` branch implements a production-platform upgrade.
+Its acceptance contract is [CONSTRAINTS.md](CONSTRAINTS.md); completed work and remaining
+remote/deployment/evaluation evidence are tracked in [tasks/todo.md](tasks/todo.md).
+The current candidate has not been promoted to the hosted demos.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-19-61dafb?logo=react)](https://react.dev)
-[![CI](https://github.com/thong7d/rag-vn-finance/actions/workflows/ci.yml/badge.svg?branch=microservices-migration)](https://github.com/thong7d/rag-vn-finance/actions)
+[Existing web demo](https://rag-vn-finance.vercel.app) ·
+[Existing Gradio demo](https://huggingface.co/spaces/thong7d/financial-news-rag) ·
+[Legacy BM25 dataset](https://huggingface.co/datasets/thong7d/rag-vn-finance-bm25)
 
-**[🚀 Live Demo](https://rag-vn-finance.vercel.app)** · **[🤗 Gradio Demo](https://huggingface.co/spaces/thong7d/financial-news-rag)** · **[📦 Dataset on HF Hub](https://huggingface.co/datasets/thong7d/rag-vn-finance-bm25)**
+## Data and release construction
 
-</div>
+The processed source contains 9,999 articles, including 677 published in 2025.
+The chosen historical scope, 2015–2024, contains **9,322 validated articles**.
+The pinned E5 tokenizer produces **51,634 chunks**, with 53–256 model-input tokens.
+These are corpus/build measurements, not retrieval or answer-quality scores.
 
----
+The new `rag_release` pipeline provides:
 
-## Overview
+- Validation with explicit quarantine, stable source IDs and original Vietnamese text.
+- Version-checked add/update/delete batches and content-addressed chunk IDs.
+- Model/input/config-aware embedding cache and resumable, verified checkpoints.
+- Atomic SQLite original-text/metadata + FTS5 BM25 artifacts.
+- Isolated Qdrant candidates with exact count, ID/payload and full vector verification.
+- A frozen release manifest binding data, encoder, prompts, provider order and physical artifacts.
 
-RAG Finance VN is a full-stack Question & Answering system built on **10,000+ Vietnamese financial news articles** (2015–2024). Given a natural language question, the system retrieves the most relevant passages from a vector database and generates a concise, grounded answer with verifiable source citations.
+The full-corpus E5 GPU run, pinned private Hub SQLite publication and isolated Qdrant Cloud
+candidate have been verified. The package CLI validates cross-artifact provenance and emits
+an immutable manifest. Controlled index delta proof and manifest-bound serving remain open;
+the active serving adapter still uses its legacy index-loading path.
+See [pipeline commands and build hashes](docs/pipeline.md),
+[ADR-001](docs/decisions/001-immutable-data-releases.md) and
+[ADR-002](docs/decisions/002-dense-candidate-verification.md),
+[package boundary](docs/decisions/003-release-packaging-boundary.md) and
+[raw candidate evidence](evidence/releases/historical-pinned-01/README.md).
 
-The project demonstrates an end-to-end applied NLP pipeline — from raw data ingestion and embedding through hybrid retrieval, LLM generation with multi-provider fallback, and automated evaluation — deployed as an independent microservices architecture on cloud infrastructure.
+## Serving guarantees implemented on this branch
 
----
+- Server-issued, signed HttpOnly guest cookies and ownership checks for history/feedback.
+- Separate administrative credentials; browser requests use the same-origin API proxy.
+- Attempt-aware SSE: fallback resets the previous partial answer, and done is authoritative.
+- Cancellation and session-switch isolation in the React client.
+- Pending requests persisted before inference; success committed before the terminal event.
+- Explicit failed/cancelled states, unique feedback and restart recovery.
+- Four concurrent inferences per process, a 60-second deadline, input/rate limits and persistent
+  conservative daily token reservations.
+- Separate liveness/readiness and tracked initialization/shutdown work.
 
-## System Architecture
+Token reservations are accounting bounds. Actual provider token usage, costs and production
+latency remain to be measured. The TTFT/completion targets are defined in the acceptance
+contract and are not claimed results.
 
-![System Architecture](rag-finance-architecture.dark.png)
+## Evaluation protocol and historical results
 
----
+The original **150 QA** are preserved. Per the confirmed 2015–2024 scope, **138 QA** are
+eligible: **94 tuning / 44 holdout**, grouped by source article with zero overlap.
+Twelve QA from 2025 remain in a separate excluded partition. All 126 eligible source
+articles remain in the full candidate index.
 
-## Key Features
+A fixed tuning canary and explicit document qrels replace rotating samples and chunk-ID
+prefix matching. nDCG uses all relevant qrels and avoids duplicate document gains.
+See the [evaluation protocol](docs/evaluation.md) and
+[split manifest](evaluation/datasets/split-2015-2024-v1.manifest.json).
 
-| Feature | Detail |
+These historical CSV row means are retained for audit. AIO and RAGAS are different evaluators:
+
+| Historical report, 150 rows | Faithfulness | Answer relevancy | Context recall |
+|---|---:|---:|---:|
+| [Gemini — AIO](pipeline/evaluation/evaluation_report_aio_gemini.csv) | 0.9307 | 0.9320 | 0.8800 |
+| [Gemini — RAGAS](pipeline/evaluation/evaluation_report_ragas_gemini.csv) | 0.9030 | 0.7746 | 0.9667 |
+
+The historical reports lack the new immutable serving-release provenance and use the old
+dataset/protocol. They are not the new release baseline or promotion evidence.
+The old README's RAGAS and retrieval benchmark tables have been replaced because their
+numbers did not match a reproducible current-release report. Reproduced ablations,
+human-reviewed edge cases, judge error handling and holdout gates remain in the task ledger.
+
+## Repository
+
+| Path | Purpose |
 |---|---|
-| **Hybrid Retrieval** | Dense (multilingual-e5-large via HF Inference API) + Sparse (SQLite FTS5 BM25) fused with Reciprocal Rank Fusion |
-| **Cohere Reranker** | Cross-encoder reranking of top-30 candidates → top-5 final passages |
-| **3-Layer LLM Fallback** | Gemini 3.1 Flash Lite → Mistral Small 2506 → Gemma 3 27B — automatic failover with no user disruption |
-| **Query Decomposition** | Optional deep-analysis mode: Gemma 4 31B decomposes complex multi-hop questions into parallel sub-queries |
-| **SSE Streaming** | Token-by-token streaming with real-time pipeline progress events and ETA countdown |
-| **Source Citations** | Every answer is accompanied by ranked source passages with Cohere relevance scores |
-| **Automated Evaluation** | Nightly regression tests using LLM-as-a-Judge (Qwen 3.6 27B via Groq) measuring Faithfulness & Answer Relevancy |
-| **CI/CD Pipeline** | GitHub Actions: lint (Ruff + ESLint), smoke tests on every push, nightly regression on 5 sampled ground-truth QA pairs |
+| `backend/` | FastAPI routes, security, admission, request lifecycle and provider adapters |
+| `frontend/` | React/Vite chat, history, feedback, SSE and cancellation |
+| `rag_release/` | Typed release contract, corpus/chunk/vector builders and evaluation data |
+| `pipeline/` | Historical preprocessing, QA sources and research/evaluation scripts |
+| `tests/unit`, `tests/integration` | Deterministic application and artifact checks |
+| `tests/operational`, `tests/browser` | Real storage/migration/CLI and Chrome checks |
+| `docs/` | API/storage/pipeline/evaluation contracts and architecture decisions |
 
----
+The old research scripts and hosted deployments are preserved while their replacements are
+verified. Candidate CI, image/SBOM/scanning, protected deployment, rollback drills, measured
+SLOs/costs and the technical demo still require their own evidence.
 
-## Evaluation Results
+## Local development
 
-Evaluated on 150 synthetic ground-truth QA pairs using RAGAS framework:
+Use Python 3.11 and the checked-in `uv.lock`. Install runtime/dev dependencies with
+`uv sync --frozen`; add `--group pipeline` for tokenizer/Parquet tools.
+Torch is isolated in the `gpu` worker group and is unnecessary for API serving.
 
-| Metric | Score |
-|---|---|
-| Faithfulness | **0.93** |
-| Answer Relevancy | **0.91** |
-| Context Recall | **0.98** |
+Copy `backend/.env.example` to `backend/.env`, supply local service credentials and
+configure PostgreSQL. Follow [storage and migration instructions](docs/storage.md)
+before starting the API. Never commit environment files.
 
-Retrieval benchmark (sentence-aware chunking, top-5 results):
+From the repository root, with the virtual environment active:
 
-| Method | Hit@5 | MRR@5 |
-|---|---|---|
-| Dense only (FAISS) | 0.71 | 0.58 |
-| Sparse only (BM25) | 0.64 | 0.52 |
-| **Hybrid + Rerank** | **0.89** | **0.81** |
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| **Embedding** | `intfloat/multilingual-e5-large` via HuggingFace Inference API |
-| **Vector Store** | Qdrant Cloud (HNSW index, cosine similarity) |
-| **Sparse Search** | SQLite FTS5 (BM25, hosted on HF Hub as a dataset) |
-| **Fusion** | Reciprocal Rank Fusion (RRF) |
-| **Reranker** | Cohere `rerank-multilingual-v3.0` |
-| **LLM** | Gemini 3.1 Flash Lite → Mistral Small 2506 → Gemma 3 27B |
-| **Query Decomposition** | Gemma 4 31B via Google AI Studio |
-| **LLM Judge** | Qwen 3.6 27B via Groq (nightly evaluation) |
-| **Backend** | FastAPI + Uvicorn, SSE streaming, Prometheus metrics (`/metrics`) |
-| **Frontend** | React 19 + Vite, Vanilla CSS (Bloomberg Terminal dark theme) |
-| **Backend Deploy** | Render (Free Tier, Docker) |
-| **Frontend Deploy** | Vercel |
-| **CI/CD** | GitHub Actions (Ruff lint, ESLint, smoke test, nightly regression) |
-
----
-
-## Repository Structure
-
-```
-rag-vn-finance/
-├── backend/                        # FastAPI microservice (deployed on Render)
-│   ├── core/
-│   │   ├── config.py               # Pydantic Settings — env var management
-│   │   ├── logging.py              # Structured logging setup
-│   │   └── metrics.py              # Prometheus metrics definitions
-│   ├── routers/
-│   │   └── ask.py                  # POST /api/ask — async SSE pipeline orchestrator
-│   ├── services/
-│   │   ├── decomposer.py           # Query decomposition (Gemma 4 31B)
-│   │   ├── embedding.py            # HuggingFace Inference API client
-│   │   ├── retrieval.py            # Dense + Sparse + RRF + Cohere Rerank
-│   │   ├── generation.py           # 3-layer LLM SSE streaming with auto-fallback
-│   │   └── sqlite_loader.py        # SQLite FTS5 DB download from HF Hub
-│   ├── main.py                     # FastAPI app + lifespan startup, Prometheus instrumentation
-│   ├── requirements.txt
-│   ├── .env.example
-│   └── Dockerfile
-│
-├── frontend/                       # React 19 + Vite (deployed on Vercel)
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── StatusBar.jsx       # Pipeline step progress + ETA countdown
-│   │   │   ├── ChatMessage.jsx     # Streaming answer with blinking cursor
-│   │   │   ├── ChatInput.jsx       # Textarea + Deep Analysis toggle
-│   │   │   ├── DecompositionPanel.jsx  # Sub-query visualization
-│   │   │   └── SourceCard.jsx      # Source citation with relevance score bar
-│   │   ├── hooks/
-│   │   │   └── useChat.js          # SSE lifecycle, ETA countdown, error classification
-│   │   ├── services/
-│   │   │   └── api.js              # Fetch-based SSE stream wrapper (async generator)
-│   │   └── styles/
-│   │       └── index.css           # Bloomberg Terminal dark theme, CSS custom properties
-│   └── package.json
-│
-├── pipeline/                       # Offline RAG data pipeline (run locally or on Colab)
-│   ├── src/
-│   │   ├── preprocessing.py        # Text cleaning, deduplication, EDA
-│   │   ├── chunking.py             # 3 strategies: fixed_size, sentence_aware, article_level
-│   │   ├── embedding.py            # Batch embedding with multilingual-e5-large
-│   │   ├── qdrant_indexing.py      # Upload vectors to Qdrant Cloud
-│   │   ├── retrieval.py            # Hybrid retrieval + Cohere Rerank (local evaluation)
-│   │   ├── generation.py           # RAG generation for pipeline evaluation
-│   │   └── evaluation.py           # RAGAS metrics evaluation
-│   ├── evaluation/
-│   │   └── evaluate_aio.py         # Async end-to-end evaluation runner
-│   ├── synthetic_qa/
-│   │   ├── generate_qa_stratified.py  # Stratified QA pair generation
-│   │   └── ground_truth_final.jsonl   # 150 ground-truth QA pairs for regression testing
-│   └── configs/
-│       └── config.yaml             # Centralized pipeline configuration
-│
-├── notebooks/                      # Research notebooks — full E2E experimental workflow
-│   ├── 01_data_preprocessing.ipynb
-│   ├── 02_chunking.ipynb
-│   ├── 03_embedding.ipynb
-│   ├── 04_bm25_indexing.ipynb
-│   ├── 06_retrieval_pipeline.ipynb
-│   └── 07_generation_pipeline.ipynb
-│
-├── scripts/                        # Data preparation and upload utilities
-│   ├── build_sqlite_fts.py         # Build SQLite FTS5 DB from chunks.parquet
-│   ├── upload_bm25_hub.py          # Upload BM25 DB to HuggingFace Hub
-│   └── upload_qdrant_cloud.py      # Upload vectors to Qdrant Cloud
-│
-├── tests/
-│   ├── smoke_test.py               # 5-sample end-to-end connectivity test (CI on every push)
-│   └── regression_test.py          # LLM-as-a-Judge regression (nightly, 5 rotating samples)
-│
-├── .github/workflows/
-│   ├── ci.yml                      # Lint + smoke test (triggers on microservices-migration branch)
-│   └── nightly-regression.yml      # Daily regression test at 9:00 AM ICT
-│
-├── render.yaml                     # Render deployment configuration
-└── README.md
+```text
+python -m uvicorn main:app --app-dir backend --env-file backend/.env --reload --port 8000
 ```
 
----
+In `frontend/`:
 
-## SSE Event Protocol
-
-The backend streams a strict sequence of Server-Sent Events:
-
-```
-event: progress      data: {"step": "embedding",     "label": "...", "eta_s": 2}
-event: progress      data: {"step": "sparse_search",  "label": "...", "eta_s": 1}
-event: progress      data: {"step": "rerank",          "label": "...", "eta_s": 3}
-event: sources       data: {"sources": [{chunk_id, text, title, url, score}, ...]}
-event: token         data: {"token": "...", "model": "Gemini"}   ← repeated N times
-event: done          data: {"full_answer": "...", "model": "Gemini"}
-event: error         data: {"message": "...", "detail": "..."}   ← on any failure
-```
-
-If `decompose=true` is set in the request body, an additional event fires before `progress`:
-```
-event: decomposition data: {"original": "...", "sub_queries": ["...", "..."]}
-```
-
----
-
-## Local Development
-
-**Prerequisites:** Python 3.11+, Node.js 20+, API keys (see [Environment Variables](#environment-variables))
-
-### 1. Clone & Setup
-
-```bash
-git clone https://github.com/thong7d/rag-vn-finance.git
-cd rag-vn-finance
-```
-
-### 2. Run Backend
-
-```bash
-cd backend
-pip install -r requirements.txt
-cp .env.example .env
-# Fill in your API keys in .env
-
-uvicorn main:app --reload --port 8000
-# Swagger UI: http://localhost:8000/docs
-```
-
-### 3. Run Frontend
-
-```bash
-cd frontend
-npm install
-cp .env.example .env.local
-# Set VITE_API_URL=http://localhost:8000
-
+```text
+npm ci
 npm run dev
-# http://localhost:5173
 ```
 
----
+Open `http://localhost:5173`. Leave `VITE_API_URL` empty: Vite proxies `/api` and
+`/readyz` to the API. `BACKEND_PROXY_TARGET` can override the local proxy target.
+Production needs a same-origin proxy and the production security settings from the env example.
 
-## Production Deployment
+## Validation
 
-### Backend → Render
+Local evidence on 2026-11-16: **514 backend tests passed** and **9 isolated Qdrant server/CLI
+cases passed**. The [backend report/source snapshot](evidence/validation/runtime-space-20261116/README.md)
+records the exact scope. These do not establish hosted CI or production deployment success.
 
-1. Connect repo to [Render](https://render.com)
-2. **Root Directory:** `backend`
-3. **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
-4. Add all env vars from `backend/.env.example` in the Render Dashboard
+```text
+python -m pytest -q
+ruff check backend rag_release tests/unit tests/integration tests/operational tests/browser tests/support
+```
 
-### Frontend → Vercel
+The real Qdrant cases additionally run with `QDRANT_TEST_URL=http://127.0.0.1:56333`:
 
-1. Import repo into [Vercel](https://vercel.com)
-2. **Framework Preset:** Vite
-3. **Root Directory:** `frontend`
-4. Add environment variable: `VITE_API_URL=https://your-backend.onrender.com`
+```text
+python -m pytest tests/integration/test_dense_artifact.py tests/operational/test_dense_cli.py -q
+```
 
----
+Frontend validation, from `frontend/`:
 
-## Environment Variables
+```text
+npm test
+npm run lint
+npm run build
+```
 
-### Backend (`backend/.env`)
-
-| Variable | Description | Source |
-|---|---|---|
-| `GEMINI_API_KEY` | Google Gemini API (primary LLM + query decomposition) | [aistudio.google.com](https://aistudio.google.com/apikey) |
-| `GEMINI_API_KEY_2` | Secondary Gemini key for query decomposition (optional) | [aistudio.google.com](https://aistudio.google.com/apikey) |
-| `MISTRAL_API_KEY` | Mistral API (LLM fallback layer 2) | [console.mistral.ai](https://console.mistral.ai/api-keys/) |
-| `COHERE_API_KEY` | Cohere Reranker API | [dashboard.cohere.com](https://dashboard.cohere.com/api-keys) |
-| `HF_TOKEN` | HuggingFace token (embedding inference + BM25 DB download) | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
-| `QDRANT_URL` | Qdrant Cloud cluster URL | [cloud.qdrant.io](https://cloud.qdrant.io) |
-| `QDRANT_API_KEY` | Qdrant Cloud API key | [cloud.qdrant.io](https://cloud.qdrant.io) |
-| `HF_BM25_REPO` | HF Dataset repo containing the SQLite FTS5 DB | `thong7d/rag-vn-finance-bm25` |
-| `CHUNK_STRATEGY` | Chunking strategy used at index time | `sentence_aware` |
-
-### CI/CD Secrets (`GitHub → Settings → Secrets`)
-
-| Secret | Description |
-|---|---|
-| `RENDER_BACKEND_URL` | Public URL of the deployed backend (e.g. `https://rag-vn-finance-backend.onrender.com`) |
-| `GROQ_API_KEY` | Groq API key for nightly regression judge (Qwen 3.6 27B) |
-
----
+PostgreSQL, browser and fault/deployment checks have separate operational prerequisites.
+Read [API behavior](docs/api.md), [storage tests](docs/storage.md) and the task ledger
+for exact boundaries and outstanding acceptance evidence.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
-
----
-
-<div align="center">
-Built with ❤️ by <a href="https://github.com/thong7d">thong7d</a>
-</div>
+[MIT](LICENSE).

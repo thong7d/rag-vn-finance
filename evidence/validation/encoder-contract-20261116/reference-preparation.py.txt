@@ -1,0 +1,58 @@
+"""Offline reference preparation; no external connections or upload."""
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+import numpy as np
+
+sys.path.insert(0, str(Path.cwd()))
+from rag_release.chunk_config import ChunkBuildConfig
+from rag_release.chunking import Chunk
+from rag_release.encoder_gateway import PassageCanary
+from rag_release.manifest import ReleaseManifest, canonical_bytes, canonical_hash, file_sha256
+from rag_release.sparse import VerifiedSparseArtifact
+from rag_release.vector_source import read_vectors
+
+manifest = ReleaseManifest.model_validate_json(
+    Path(".artifacts/releases/historical-serving-v2-01/manifest.json").read_bytes()
+)
+config = ChunkBuildConfig(chunker=manifest.chunker, embedding=manifest.embedding)
+sparse = VerifiedSparseArtifact(".artifacts/sparse/historical-pinned-01/index.sqlite", manifest=manifest)
+source, vectors, identifiers, matrix = read_vectors(
+    ".artifacts/chunks/historical-pinned-01",
+    ".artifacts/gpu/run-20261116/output-v6/embedding-run/vectors", config=config,
+)
+if source != sparse.chunk_report or vectors.vectors_sha256 != manifest.qdrant.vectors_sha256:
+    raise ValueError("Reference artifacts differ from the selected release")
+indices = sorted({0, len(identifiers)//2, len(identifiers)-1})
+payloads = sparse.hydrate([identifiers[index][0] for index in indices])
+references, observations = [], []
+for index in indices:
+    cid, doc_id = identifiers[index]
+    chunk = Chunk.model_validate_json(canonical_bytes(payloads[cid]))
+    if chunk.doc_id != doc_id or canonical_hash(chunk.model_dump(mode="json",exclude={"chunk_id"})) != cid:
+        raise ValueError("Reference payload differs from content-addressed chunk")
+    vector = matrix[index].copy()
+    canary = PassageCanary(text=chunk.text, vector=tuple(vector.tolist()))
+    references.append({"chunk_id":cid,"doc_id":doc_id,**canary.model_dump(mode="json")})
+    observations.append({
+        "row":index,"chunk_id":cid,"doc_id":doc_id,"text_sha256":canonical_hash(chunk.text),
+        "vector_sha256":canonical_hash(canary.vector),"text_characters":len(chunk.text),
+        "vector_shape":list(vector.shape),"norm":float(np.linalg.norm(vector.astype(np.float64))),
+    })
+del matrix
+out = Path(".artifacts/encoder/pinned-space-20261116")
+out.mkdir(parents=True, exist_ok=True)
+(out/"canaries.json").write_bytes(canonical_bytes({
+    "release_id":manifest.release_id,"vectors_sha256":vectors.vectors_sha256,"references":references,
+}))
+report = {
+    "schema_version":1,"operation":"prepare-encoder-canaries-offline",
+    "prepared_at":datetime.now(timezone.utc).isoformat(),"release_id":manifest.release_id,
+    "chunks_sha256":source.chunks_sha256,"vectors_sha256":vectors.vectors_sha256,
+    "canary_file_sha256":file_sha256(out/"canaries.json"),"references":observations,
+    "script_sha256":file_sha256(__file__),"model_provider_calls":0,
+    "limits":"Verified reference provenance only. No remote embedding/cosine comparison or serving acceptance.",
+}
+(out/"reference-report.json").write_bytes(canonical_bytes(report))
+print(json.dumps(report, ensure_ascii=True))

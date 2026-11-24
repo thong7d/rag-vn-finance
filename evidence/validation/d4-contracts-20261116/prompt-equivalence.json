@@ -1,0 +1,9 @@
+{
+  "base_commit": "9acec7e124364c4d10aaa1312596e053efdb68da",
+  "equivalent_generation_cases": 36,
+  "system_texts_identical": true,
+  "fingerprints": {
+    "generation_sha256": "4bbf59743e39a3e122e11c2047dedd28214040698c41088f10c21299ea52ca78",
+    "decomposition_sha256": "8f9aa0fca7d5524f379de614da99db9e0aba5a16e90afd724e0bfc93e592d01d"
+  }
+}
