@@ -58,3 +58,22 @@ FK lock causes cleanup to skip that session; a separate cleaner-first rollback c
 the writer's parent/message. Its task-incompletion observation does not independently prove a
 PostgreSQL lock-wait state. Evidence: evidence/validation/retention-empty-20261124. Scheduling,
 least-privilege job credentials and operational production proof remain open.
+
+## Bounded job orchestration
+
+`services.retention_job.run_retention` takes a factory for fresh dedicated async DB sessions.
+It captures one UTC time, runs message expiry, question clearing and empty-session pruning
+in that order, and commits all three steps in one transaction per cycle only with apply=true.
+Dry-run is the default and previews one bounded cycle. Output contains only counts, batch
+count and dry-run status; it contains no message text or guest identifiers.
+
+Defaults are 500 rows per operation, ten cycles and a 30-second deadline. Allowed maxima
+are 1,000 rows, 1,000 cycles and 300 seconds. A deadline or failure rolls back the current
+cycle; already committed earlier cycles persist. Counts are published only after a cycle's
+transaction completes. A returned result is bounded execution, not proof of global exhaustion:
+concurrent workers may have locked other eligible rows. Repeat jobs are safe for remaining rows.
+
+The orchestrator creates no schema and does not run migrations. Use a dedicated cleanup role
+and fresh session factory when wiring a scheduler. No CLI, automatic startup cleanup or hosted
+schedule has been activated by this implementation. PostgreSQL integration tests run only on
+disposable localhost databases; production activation and operational monitoring remain open.
