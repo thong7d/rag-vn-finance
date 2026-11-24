@@ -18,6 +18,13 @@ to a private directory context, uses that directory's Dockerfile/ignore rules, a
 the immutable ID recorded by Docker's iidfile. Builder source and hashes are retained before
 launch. No registry publication occurs. See the [build-context incident](incidents/2026-11-24-runtime-build-context.md).
 
+Latest local candidate (2026-11-24): source f1753b6, image
+sha256:1ab3ba1018abfdf8dd77a786f5ca4fa6e9fa0c753cf76af1f2ee87a5c7029aba.
+Four isolated image checks and 69 source/lock comparisons pass. Fresh Scout scan reports
+20 HIGH and zero CRITICAL; security acceptance remains blocked. Raw reports are recorded under
+evidence/validation/directory-context-20261124 and evidence/security/runtime-20261124.
+The older scan below is historical evidence, not the current candidate's result.
+
 The build now requires `VCS_REF` to be the full committed source SHA and generates a
 root-owned read-only `/app/build-info.json` with the actual packaged lock hash. See
 [image build identity](image-build-identity.md). This declared record does not replace

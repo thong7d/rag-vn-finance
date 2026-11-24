@@ -1,0 +1,30 @@
+import json
+import subprocess
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+out = ROOT / ".artifacts/images/directory-context-20261124-01"
+image = json.loads((out / "build-report.json").read_bytes())["image_id"]
+probe = r'''
+import importlib,json,resource,time
+modules=("main","core","services","routers.ask","services.retrieval","rag_release",
+         "rag_release.ranking","rag_release.retrieval","rag_release.build_identity",
+         "services.encoder_http","services.release_startup","services.release_deployment","services.release_runtime")
+for name in modules:
+    started=time.perf_counter()
+    print(json.dumps({"phase":"start","module":name}),flush=True)
+    importlib.import_module(name)
+    print(json.dumps({"phase":"complete","module":name,"seconds":round(time.perf_counter()-started,3),
+                      "max_rss_kib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}),flush=True)
+'''
+name = "finance-import-diagnostic-" + uuid.uuid4().hex
+try:
+    with (out / "import-diagnostic.stdout").open("wb") as stdout, (out / "import-diagnostic.stderr").open("wb") as stderr:
+        result = subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=none", "--name", name,
+                                 image, "python", "-c", probe], cwd=ROOT, stdout=stdout, stderr=stderr, timeout=90)
+    print(json.dumps({"exit_code":result.returncode,"diagnostic_only":True}))
+finally:
+    present = subprocess.run(["docker", "container", "inspect", name], capture_output=True)
+    if present.returncode == 0:
+        subprocess.run(["docker", "container", "rm", "--force", name], capture_output=True, check=True, timeout=15)

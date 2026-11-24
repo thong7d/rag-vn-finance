@@ -42,3 +42,9 @@ Thirteen unit cases validate source refs, overwrite refusal, file bounds, invali
 and real lock mismatch. An additional isolated-container test compares the image-owned record
 with its actual lock and OCI label, and checks runtime write permissions. The pre-existing
 image fails that new acceptance test because the required deliverable was not present.
+
+The directory-context replacement built from f1753b6 passed all four local image checks and
+matched 69 packaged source/lock files against its archive. The full backend suite passed 638 tests.
+These reports, including an earlier import-observation timeout, are retained in
+evidence/validation/directory-context-20261124. Its fresh security scan still fails with 20 HIGH
+findings, so the integrity result is not permission to promote or deploy this image.

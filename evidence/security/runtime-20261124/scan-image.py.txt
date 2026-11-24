@@ -1,0 +1,31 @@
+"""Fresh local-image SBOM/CVE gate; retain failures without suppressions."""
+import json
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+build = json.loads((ROOT / ".artifacts/images/directory-context-20261124-01/build-report.json").read_bytes())
+out = ROOT / ".artifacts/security/directory-context-20261124-01"
+out.mkdir(parents=True, exist_ok=False)
+image = "local://" + build["image_id"]
+results = {}
+commands = {
+    "sbom": ["docker", "scout", "sbom", "--format", "spdx", "--output", str(out / "sbom.spdx.json"), image],
+    "cves": ["docker", "scout", "cves", "--only-severity", "critical,high", "--exit-code",
+             "--format", "sarif", "--output", str(out / "cves.sarif.json"), image],
+}
+for name, command in commands.items():
+    with (out / (name + ".stdout")).open("wb") as stdout, (out / (name + ".stderr")).open("wb") as stderr:
+        result = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                                timeout=300)
+    results[name] = result.returncode
+report = {
+    "schema_version": 1, "observed_at": datetime.now(timezone.utc).isoformat(),
+    "operation": "scan-directory-context-local-image", "image_id": build["image_id"],
+    "source_commit": build["source_commit"], "exit_codes": results,
+    "gate_passed": results == {"sbom": 0, "cves": 0},
+    "limits": "Fresh scanner result only. Nonzero/unknown results block acceptance; no suppressed findings, registry push or deployment.",
+}
+(out / "report.json").write_text(json.dumps(report, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+print(json.dumps(report))

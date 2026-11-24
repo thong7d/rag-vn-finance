@@ -1,0 +1,26 @@
+{"phase": "start", "module": "main"}
+{"phase": "complete", "module": "main", "seconds": 11.828, "max_rss_kib": 153948}
+{"phase": "start", "module": "core"}
+{"phase": "complete", "module": "core", "seconds": 0.0, "max_rss_kib": 153948}
+{"phase": "start", "module": "services"}
+{"phase": "complete", "module": "services", "seconds": 0.0, "max_rss_kib": 153948}
+{"phase": "start", "module": "routers.ask"}
+{"phase": "complete", "module": "routers.ask", "seconds": 0.002, "max_rss_kib": 153948}
+{"phase": "start", "module": "services.retrieval"}
+{"phase": "complete", "module": "services.retrieval", "seconds": 0.0, "max_rss_kib": 153948}
+{"phase": "start", "module": "rag_release"}
+{"phase": "complete", "module": "rag_release", "seconds": 0.0, "max_rss_kib": 153948}
+{"phase": "start", "module": "rag_release.ranking"}
+{"phase": "complete", "module": "rag_release.ranking", "seconds": 0.0, "max_rss_kib": 153948}
+{"phase": "start", "module": "rag_release.retrieval"}
+{"phase": "complete", "module": "rag_release.retrieval", "seconds": 0.001, "max_rss_kib": 153948}
+{"phase": "start", "module": "rag_release.build_identity"}
+{"phase": "complete", "module": "rag_release.build_identity", "seconds": 0.004, "max_rss_kib": 153948}
+{"phase": "start", "module": "services.encoder_http"}
+{"phase": "complete", "module": "services.encoder_http", "seconds": 0.01, "max_rss_kib": 154716}
+{"phase": "start", "module": "services.release_startup"}
+{"phase": "complete", "module": "services.release_startup", "seconds": 0.281, "max_rss_kib": 155996}
+{"phase": "start", "module": "services.release_deployment"}
+{"phase": "complete", "module": "services.release_deployment", "seconds": 0.015, "max_rss_kib": 156124}
+{"phase": "start", "module": "services.release_runtime"}
+{"phase": "complete", "module": "services.release_runtime", "seconds": 0.0, "max_rss_kib": 156124}

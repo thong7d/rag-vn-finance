@@ -1,0 +1,5 @@
+    ...Storing image for indexing
+    v Image stored for indexing
+    ...Indexing
+    v Indexed 226 packages
+    v Report written to D:\000MINHTHONG\Junior - Semester II\TDM & A\FinalProject\finance-news\.artifacts\security\directory-context-20261124-01\sbom.spdx.json

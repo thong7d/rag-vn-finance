@@ -1,0 +1,42 @@
+"""Build a local candidate from a Git archive, never a dirty working directory."""
+import json
+import subprocess
+from datetime import datetime,timezone
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+out=ROOT/".artifacts/images/build-identity-20261116"
+out.mkdir(parents=True,exist_ok=True)
+commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+# The producer must already be committed before the archive is built.
+subprocess.run(["git","cat-file","-e",commit+":rag_release/build_identity.py"],cwd=ROOT,check=True)
+archive=out/(commit+".tar")
+if not archive.exists():
+    with archive.open("xb") as output:
+        subprocess.run(["git","archive","--format=tar",commit],cwd=ROOT,stdout=output,check=True)
+image="finance-news-runtime:build-"+commit[:12]
+log=out/"build.log"
+with archive.open("rb") as source,log.open("wb") as output:
+    result=subprocess.run([
+        "docker","build","--file","backend/Dockerfile","--build-arg","VCS_REF="+commit,
+        "--tag",image,"--progress","plain","-",
+    ],cwd=ROOT,stdin=source,stdout=output,stderr=subprocess.STDOUT,timeout=900)
+if result.returncode:
+    raise SystemExit("Candidate image build failed; inspect local build log")
+inspect=subprocess.check_output([
+    "docker","image","inspect",image,"--format",
+    '{{json .Id}} {{json .RepoDigests}} {{json .Config.Labels}}',
+],cwd=ROOT,text=True)
+# Use JSON inspect to avoid shell-format parsing ambiguity.
+info=json.loads(subprocess.check_output(["docker","image","inspect",image],cwd=ROOT,text=True))[0]
+assert info["Config"]["Labels"]["org.opencontainers.image.revision"]==commit
+report={
+    "schema_version":1,"observed_at":datetime.now(timezone.utc).isoformat(),
+    "operation":"build-runtime-from-committed-git-archive","source_commit":commit,
+    "image_tag":image,"image_id":info["Id"],"repo_digests":info.get("RepoDigests",[]),
+    "archive_bytes":archive.stat().st_size,
+    "base_images":"Pinned Python 3.11.18 Bookworm and uv digests in committed Dockerfile",
+    "limits":"Local image build only. No registry publication/deployment, numerical encoder acceptance, model-provider calls or security gate acceptance.",
+}
+(out/"build-report.json").write_text(json.dumps(report,sort_keys=True,separators=(",",":")),encoding="utf-8")
+print(json.dumps({"image":image,"image_id":info["Id"],"source_commit":commit}))

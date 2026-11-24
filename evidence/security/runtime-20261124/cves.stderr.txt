@@ -1,0 +1,4 @@
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    v SBOM of image already cached, 226 packages indexed
+    x Detected 7 vulnerable packages with a total of 20 vulnerabilities
+    v Report written to D:\000MINHTHONG\Junior - Semester II\TDM & A\FinalProject\finance-news\.artifacts\security\directory-context-20261124-01\cves.sarif.json
