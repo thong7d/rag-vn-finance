@@ -1,6 +1,7 @@
 # Thirty-day history retention contract
 
-Bounded message expiry is implemented; session cleanup and scheduled activation remain open.
+Bounded message expiry and expired first-question clearing are implemented; empty-session
+cleanup and scheduled activation remain open.
 
 Use a single timezone-aware UTC cutoff computed as run time minus 30 days. The boundary
 is strict: records exactly at the cutoff remain. Cleanup must not use client-supplied time
@@ -41,3 +42,10 @@ PostgreSQL case holds worker A's deletion transaction open while worker B comple
 one-row batch, then verifies both commits. Test resources were localhost-only and removed
 afterward. These results establish this message-expiry slice, not session cleanup, scheduler
 operation, full retention compliance or production Neon behavior.
+
+`clear_session_questions` clears only duplicated question text from verified sessions created
+strictly before the cutoff. It preserves updated_at explicitly, supports bounded dry-run and
+caller rollback, and uses locked batches for PostgreSQL workers. It neither deletes sessions
+nor changes their messages. Focused coverage now passes 23 SQLite cases and 25 isolated
+PostgreSQL cases, with separate dirty-session, rollback and concurrent question-worker checks.
+Byte-preserved receipts are in evidence/validation/retention-questions-20261124.

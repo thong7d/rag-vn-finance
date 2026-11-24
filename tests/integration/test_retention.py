@@ -4,16 +4,47 @@ import pytest
 
 from sqlalchemy import select
 
-from db.models import ChatMessage, UserFeedback
-from services.retention import expire_messages
+from db.models import ChatMessage, ChatSession, UserFeedback
+from services.retention import expire_messages, clear_session_questions
 from tests.integration.test_history_ownership import (
     history_db as history_db, MESSAGE_A, MESSAGE_B, LEGACY_MESSAGE_A, OWNER_A,
+    SESSION_A, SESSION_B, EMPTY_A, LEGACY_A,
 )
 
 NOW = datetime(2026, 11, 24, tzinfo=timezone.utc)
 
 
-async def test_dry_run_does_not_autoflush_pending_changes(history_db):
+async def test_expired_first_questions_clear_without_refreshing_session_or_legacy(history_db):
+    async with history_db.factory() as session:
+        recent = await session.get(ChatSession, SESSION_B)
+        recent.created_at = NOW - timedelta(days=30)
+        await session.commit()
+        updated = (await session.get(ChatSession, SESSION_A)).updated_at
+        legacy = (await session.get(ChatSession, LEGACY_A)).first_question
+    async with history_db.factory() as session:
+        assert await clear_session_questions(session, now=NOW) == 2
+        assert (await session.get(ChatSession, SESSION_A)).first_question is not None
+        await session.rollback()
+    async with history_db.factory() as session:
+        assert await clear_session_questions(session, now=NOW, limit=1, dry_run=False) == 1
+        await session.rollback()
+    async with history_db.factory() as session:
+        assert (await session.get(ChatSession, SESSION_A)).first_question is not None
+    for expected in (1, 1, 0):
+        async with history_db.factory() as session:
+            assert await clear_session_questions(session, now=NOW, limit=1, dry_run=False) == expected
+            await session.commit()
+    async with history_db.factory() as session:
+        row = await session.get(ChatSession, SESSION_A)
+        assert row.first_question is None and row.updated_at == updated
+        assert (await session.get(ChatSession, EMPTY_A)).first_question is None
+        assert (await session.get(ChatSession, LEGACY_A)).first_question == legacy
+        assert (await session.get(ChatSession, SESSION_B)).first_question is not None
+        assert await session.get(ChatMessage, MESSAGE_A) is not None
+
+
+@pytest.mark.parametrize('operation', [expire_messages, clear_session_questions])
+async def test_dry_run_does_not_autoflush_pending_changes(history_db, operation):
     from sqlalchemy import event
     writes = []
     def record(_conn, _cursor, statement, *_):
@@ -24,7 +55,7 @@ async def test_dry_run_does_not_autoflush_pending_changes(history_db):
         async with history_db.factory() as session:
             row = await session.get(ChatMessage, MESSAGE_A)
             row.answer = 'Pending uncommitted replacement'
-            await expire_messages(session, now=NOW)
+            await operation(session, now=NOW)
             assert writes == []
             await session.rollback()
     finally:
@@ -35,7 +66,8 @@ async def test_dry_run_does_not_autoflush_pending_changes(history_db):
     {'now': NOW.replace(tzinfo=None)}, {'limit': 0}, {'limit': 1001},
     {'limit': True}, {'limit': 1.5}, {'dry_run': 'false'},
 ])
-async def test_invalid_retention_arguments_cannot_issue_sql(history_db, overrides):
+@pytest.mark.parametrize('operation', [expire_messages, clear_session_questions])
+async def test_invalid_retention_arguments_cannot_issue_sql(history_db, overrides, operation):
     from sqlalchemy import event
     statements = []
     def record(*args):
@@ -44,7 +76,7 @@ async def test_invalid_retention_arguments_cannot_issue_sql(history_db, override
     try:
         async with history_db.factory() as session:
             with pytest.raises(ValueError):
-                await expire_messages(session, **{'now': NOW, **overrides})
+                await operation(session, **{'now': NOW, **overrides})
         assert statements == []
     finally:
         event.remove(history_db.engine.sync_engine, 'before_cursor_execute', record)
