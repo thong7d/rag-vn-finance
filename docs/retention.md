@@ -1,0 +1,43 @@
+# Thirty-day history retention contract
+
+Bounded message expiry is implemented; session cleanup and scheduled activation remain open.
+
+Use a single timezone-aware UTC cutoff computed as run time minus 30 days. The boundary
+is strict: records exactly at the cutoff remain. Cleanup must not use client-supplied time
+or infer ownership from a UUID. Only sessions with owner_verified=true are eligible.
+Unsigned legacy sessions and their messages/feedback remain untouched by this job.
+
+Expire terminal messages whose created_at is before the cutoff and whose completed_at is
+either absent (historical rows) or also before the cutoff. Pending requests remain protected;
+stale-request recovery is a separate state transition before later retention eligibility.
+Messages created long ago but completed recently remain until their terminal timestamp expires.
+Feedback must be removed through the existing database cascade with its expired message.
+
+Session.updated_at alone is insufficient: an active conversation can contain expired messages.
+Clear the duplicated first_question when its session creation predates the cutoff, without
+artificially refreshing updated_at. Remove verified sessions only when empty and inactive
+before the cutoff. Preserve sessions containing pending or retained recent messages.
+
+The cleanup operation must be bounded, transactional and repeatable. A dry run reports counts
+without writes or question/answer/owner content. Before enabling any scheduled production job,
+verify PostgreSQL concurrency with request admission/completion, including inserts into sessions
+selected for deletion, and ensure newly created feedback cannot escape the cascade. Batch
+selection must not erase concurrently updated sessions based on an earlier unlocked snapshot.
+
+Acceptance requires local SQLite and isolated PostgreSQL cases for cutoff boundaries, legacy
+protection, pending requests, recent completion, active-session old messages, feedback cascade,
+duplicated first-question removal, rollback on failure, repeated execution and concurrent
+admission. Production activation and least-privilege job credentials remain separate from
+writing the implementation. Never run cleanup against Neon as a test.
+
+`services.retention.expire_messages` implements only terminal-message expiry. It defaults to
+dry-run, accepts batches of 1–1,000, and leaves commit/rollback to its caller. Selection runs
+without ORM autoflush, including when the caller has pending changes. PostgreSQL write-mode
+selection uses FOR UPDATE SKIP LOCKED and deletion rechecks eligibility. Dry-run counts only
+the bounded batch, not all eligible records. Use a clean dedicated session for a cleanup job.
+
+Fifteen SQLite tests pass, plus sixteen tests on a disposable pinned PostgreSQL server. The
+PostgreSQL case holds worker A's deletion transaction open while worker B completes another
+one-row batch, then verifies both commits. Test resources were localhost-only and removed
+afterward. These results establish this message-expiry slice, not session cleanup, scheduler
+operation, full retention compliance or production Neon behavior.

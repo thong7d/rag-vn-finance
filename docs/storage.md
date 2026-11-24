@@ -10,8 +10,10 @@ the pending row remains recoverable; startup marks only requests older than 70 s
 PROCESS_RESTARTED. This avoids cancelling a live request during a rolling restart.
 Periodic recovery and retention are tracked in O2. Production requires PostgreSQL.
 
-request_id is unique; release_id is carried from app state and remains null during legacy,
-unpinned serving. Immutable release enforcement is D4. Historical rows preserve their content
+request_id is unique; configured release requests capture one verified runtime before admission
+and persist its release_id and explicit token reservation. Legacy unpinned serving may still
+have a null release_id. Actual full release startup/promotion acceptance remains D4 work.
+Historical rows preserve their content
 and receive succeeded status, while legacy session owners remain unverified.
 
 Feedback has a unique constraint on (message_id, user_id), an atomic upsert and a foreign key
