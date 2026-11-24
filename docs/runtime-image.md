@@ -18,7 +18,16 @@ to a private directory context, uses that directory's Dockerfile/ignore rules, a
 the immutable ID recorded by Docker's iidfile. Builder source and hashes are retained before
 launch. No registry publication occurs. See the [build-context incident](incidents/2026-11-24-runtime-build-context.md).
 
-Latest local candidate (2026-11-24): source df726bc, image
+Latest local candidate (2026-11-24): source aee8ff9, image
+sha256:33a069e4b73c94d2782d2893852f106a8317421c1658798221ecea901ede5cc9.
+Five unchanged image/native checks pass and 70 packaged source/lock files match. The initial
+import check exceeded its 30-second guard; a separate main-import diagnostic measured 6.792s,
+and serial replay passed without raising the guard. Cause is not established. Fresh SBOM exits0;
+CVE scan exits2 with four unresolved OpenSSL HIGH findings and no CRITICAL in the filter.
+Raw evidence is in evidence/validation/loaded-lifespan-image-20261124 and
+evidence/security/loaded-lifespan-20261124. No image/release promotion or deployment is claimed.
+
+Previous native compatibility candidate: source df726bc, image
 sha256:fecf372685104095228977fdc841e013fa3c4b250f1b48cadf4e1037cc0f66ea.
 Five isolated image/native checks and 69 source/lock comparisons pass. Real pinned SQLite
 verification/search/hydration, isolated PostgreSQL migrations/driver and actual TLS metadata
