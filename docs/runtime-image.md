@@ -5,12 +5,18 @@ Build from the repository root. The example uses POSIX shell syntax; in PowerShe
 without the inline environment assignment.
 
 ```text
-docker build --file backend/Dockerfile --build-arg VCS_REF=<full-source-commit> --tag finance-news-runtime:candidate .
-RUNTIME_IMAGE=finance-news-runtime:candidate python -m pytest tests/operational/test_runtime_image.py -q
-docker run --rm --network=none finance-news-runtime:candidate alembic -c /app/backend/alembic.ini heads
+python scripts/build_runtime_image.py --output .artifacts/images/candidate-UNIQUE
+RUNTIME_IMAGE=sha256:IMAGE_ID python -m pytest tests/operational/test_runtime_image.py tests/operational/test_image_build_identity.py -q
+docker run --rm --network=none sha256:IMAGE_ID alembic -c /app/backend/alembic.ini heads
 docker scout sbom --format spdx --output sbom.spdx.json local://IMAGE_ID
 docker scout cves --only-severity critical,high --exit-code --format sarif --output cves.sarif.json local://IMAGE_ID
 ```
+
+The builder prints the resolved image ID/tag; use that ID as RUNTIME_IMAGE for acceptance.
+Its output directory must be new. It validates a full commit object, extracts a Git archive
+to a private directory context, uses that directory's Dockerfile/ignore rules, and inspects
+the immutable ID recorded by Docker's iidfile. Builder source and hashes are retained before
+launch. No registry publication occurs. See the [build-context incident](incidents/2026-11-24-runtime-build-context.md).
 
 The build now requires `VCS_REF` to be the full committed source SHA and generates a
 root-owned read-only `/app/build-info.json` with the actual packaged lock hash. See

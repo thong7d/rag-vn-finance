@@ -19,7 +19,9 @@ obtained BuildSpec with the selected release. FastAPI still needs to call these 
 creating metadata alone does not complete the serving cutover.
 
 Docker Compose requires `VCS_REF` explicitly. A local candidate should be built from a Git
-archive of a committed source tree, then addressed by its resolved image ID for acceptance.
+archive extracted into a new directory context, then addressed by its resolved image ID for acceptance.
+`scripts/build_runtime_image.py` validates the commit object, applies the committed directory's
+Dockerfile/ignore rules, captures Docker's iidfile and snapshots its own source before launch.
 This avoids attributing dirty or unrelated untracked files to a clean commit. The trusted
 builder/CI must supply and verify that relationship; a caller-controlled label by itself
 cannot prove source contents.
