@@ -37,8 +37,11 @@ root context; its `.env` is supplied at runtime only. Do not publish `docker com
 output containing resolved credentials. Migration configuration resolves relative to its own
 file, so discovery works from the image's default `/app` directory.
 
-The two application stages pin Python 3.11.18 Bookworm by digest; the dependency stage pins
-uv by digest and installs only frozen runtime dependencies. The final image contains the venv,
+The experimental Dockerfile now uses a shared Python 3.11.18 Trixie base pinned by digest,
+with six exact native binary upgrades described in [ADR-006](decisions/006-native-base-security-refresh.md).
+Its image/native compatibility/security validation is pending; the Bookworm result above remains
+the latest fully recorded candidate. The dependency stage pins uv by digest and installs only
+frozen runtime dependencies. The final image contains the venv,
 backend and shared `rag_release` modules. It runs as UID 10001 and has a `/livez` health check.
 Global pip/setuptools/wheel/vendor copies, ensurepip and SUID/SGID executable bits are removed
 from the runtime layer. Torch, transformers, dev tests and the uv installer are absent from
