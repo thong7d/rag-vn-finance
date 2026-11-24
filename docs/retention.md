@@ -77,3 +77,25 @@ The orchestrator creates no schema and does not run migrations. Use a dedicated 
 and fresh session factory when wiring a scheduler. No CLI, automatic startup cleanup or hosted
 schedule has been activated by this implementation. PostgreSQL integration tests run only on
 disposable localhost databases; production activation and operational monitoring remain open.
+
+## Standalone command
+
+Provide `RETENTION_DATABASE_URL` through the process environment using a dedicated cleanup
+credential. The command does not load a .env file or fall back to runtime/migration URLs.
+Run `python backend/retention_cli.py` from the repository root for a dry run; add `--apply`
+to commit. Optional flags are `--batch-size`, `--max-batches` and `--timeout-seconds`, with
+the bounds above. Successful output is a JSON count report. Failure returns exit1 and a
+generic error code/type; earlier completed cycles may already be committed, so retry safely.
+
+PostgreSQL URLs may use postgresql or postgresql+asyncpg and optional sslmode=require or
+verify-full. Other query options are rejected. Remote connections always verify certificates
+and hostnames through the default trusted CA context. `RETENTION_ALLOW_LOCAL_PLAINTEXT=1`
+is accepted only for localhost, 127.0.0.1 or ::1 test servers. The engine has one pooled
+connection, no overflow, hidden parameters and guaranteed disposal on success/failure.
+
+The isolated CLI test uses a temporary role with schema USAGE, SELECT/DELETE on the three
+history tables, UPDATE(first_question,updated_at) on sessions and UPDATE(id) on messages
+for row locking. It has no schema CREATE grant, migration ownership or unrelated table grants.
+Eleven unit cases and sixty isolated PostgreSQL cases pass, including a real CLI subprocess
+preview/apply with that restricted role. No production role or scheduler is created by these
+tests. CLI raw receipts are in evidence/validation/retention-cli-20261124.
