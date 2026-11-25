@@ -53,6 +53,7 @@ class E5Encoder:
 def embed_chunks(
     chunks_directory, *, config, cache_directory: Path, checkpoint_path: Path,
     output: Path, encoder=None, device: str = "cuda",
+    backfill_rows: bool = False,
 ) -> dict:
     source = read_chunk_report(chunks_directory, config)
     # Complete input validation precedes any billable/download/accelerator operation.
@@ -79,7 +80,8 @@ def embed_chunks(
         )
         completed = 0
         try:
-            for batch in encode_cached(texts, encoder=encode, cache=cache, checkpoint_path=checkpoint_path):
+            for batch in encode_cached(texts, encoder=encode, cache=cache, checkpoint_path=checkpoint_path,
+                                       backfill_rows=backfill_rows):
                 matrix[completed:completed + len(batch)] = batch
                 completed += len(batch)
             if completed != source.chunk_count:

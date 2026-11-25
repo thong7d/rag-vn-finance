@@ -1,0 +1,1 @@
+{"cold": {"encoded_rows": 512, "seconds": 7.6847}, "delta": {"encoded_rows": 1, "seconds": 0.3468}, "dimensions": 1024, "files": 1060, "limits": "Synthetic encoder; local temporary Windows filesystem; not full corpus/GPU/serving benchmark", "rows": 512, "warm": {"encoded_rows": 0, "seconds": 0.1927}}

@@ -40,6 +40,8 @@ def main(argv=None):
     embed.add_argument("--checkpoint", type=Path, required=True)
     embed.add_argument("--output", type=Path, required=True)
     embed.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
+    embed.add_argument("--backfill-rows", action="store_true",
+                       help="One-time verified base replay to seed row reuse from legacy batch cache")
     split = commands.add_parser("eval-split", help="Version QA scope, doc-group holdout and a fixed tuning canary")
     split.add_argument("--qa", type=Path, required=True)
     split.add_argument("--source", type=Path, required=True)
@@ -155,6 +157,7 @@ def main(argv=None):
             report = embed_chunks(
                 args.chunks, config=settings, cache_directory=args.cache,
                 checkpoint_path=args.checkpoint, output=args.output, device=args.device,
+                backfill_rows=args.backfill_rows,
             )
             print(json.dumps(report, ensure_ascii=True))
             return 0

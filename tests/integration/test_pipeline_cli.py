@@ -11,6 +11,30 @@ def run_cli(*arguments):
                           text=True, capture_output=True, timeout=20)
 
 
+def test_embed_cli_passes_explicit_legacy_backfill_flag(tmp_path, monkeypatch, capsys):
+    from rag_release.__main__ import main
+    from rag_release import embedding
+    from tests.unit.test_release_manifest import payload
+
+    settings = payload()
+    config = tmp_path / 'config.json'
+    config.write_text(json.dumps({name: settings[name] for name in ['chunker', 'embedding']}))
+    seen = []
+
+    def build(*args, **kwargs):
+        seen.append(kwargs['backfill_rows'])
+        return {'operation': 'embed'}
+
+    monkeypatch.setattr(embedding, 'embed_chunks', build)
+    arguments = ['embed', '--chunks', str(tmp_path / 'chunks'), '--config', str(config),
+                 '--cache', str(tmp_path / 'cache'), '--checkpoint', str(tmp_path / 'checkpoint'),
+                 '--output', str(tmp_path / 'vectors')]
+    assert main(arguments) == 0
+    assert main(arguments + ['--backfill-rows']) == 0
+    assert seen == [False, True]
+    capsys.readouterr()
+
+
 def test_validate_cli_reproduces_documents_and_quarantine_without_content_logs(tmp_path):
     source = tmp_path / "source.jsonl"
     rows = [article("doc-b"), article("doc-a"), article("invalid", time="unparseable")]

@@ -9,7 +9,7 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from rag_release.cache import EmbeddingCache
-from rag_release.manifest import FrozenModel, Sha256, canonical_bytes, stage_fingerprint
+from rag_release.manifest import FrozenModel, Sha256, canonical_bytes, stage_fingerprint, validate_vectors
 
 
 class EmbeddingCheckpoint(FrozenModel):
@@ -43,6 +43,7 @@ def _save_checkpoint(path: Path, state: EmbeddingCheckpoint) -> None:
 def encode_cached(
     texts: list[str], *, encoder: Callable[[list[str]], np.ndarray],
     cache: EmbeddingCache, checkpoint_path: Path,
+    backfill_rows: bool = False,
 ) -> Iterator[np.ndarray]:
     if not texts or not all(isinstance(text, str) and text.strip() for text in texts):
         raise ValueError("Embedding input must contain nonempty texts")
@@ -52,6 +53,10 @@ def encode_cached(
     identity = stage_fingerprint("embedding-run", texts, {"encoder": cache.identity})
     completed = 0
     batch_size = cache.embedding.batch_size
+    if backfill_rows:
+        for start in range(0, len(texts), batch_size):
+            if cache.load(texts[start:start + batch_size]) is None:
+                raise ValueError('Legacy row backfill requires a complete batch cache')
     if checkpoint_path.exists():
         if checkpoint_path.stat().st_size > 4096:
             raise ValueError("Oversized checkpoint")
@@ -67,13 +72,33 @@ def encode_cached(
         end = start + len(batch)
         values = cache.load(batch)
         if values is None:
+            if backfill_rows:
+                raise ValueError('Legacy row backfill requires a complete batch cache')
             if end <= completed:
                 raise ValueError("Checkpoint references a missing completed batch")
-            vectors = encoder([cache.embedding.passage_prefix + text for text in batch])
-            cache.write(batch, vectors)
+            # Batch membership changes after a corpus delta. Reuse verified rows
+            # independently while retaining the immutable batch/checkpoint contract.
+            rows = {text: cache.load([text]) for text in dict.fromkeys(batch)}
+            missing = [text for text, row in rows.items() if row is None]
+            if missing:
+                vectors = encoder([cache.embedding.passage_prefix + text for text in missing])
+                vectors = validate_vectors(vectors, rows=len(missing), dimensions=cache.embedding.dimensions)
+                for text, vector in zip(missing, vectors):
+                    cache.write([text], vector[None, :])
+                    rows[text] = cache.load([text])
+            cache.write(batch, np.concatenate([rows[text] for text in batch], axis=0))
             values = cache.load(batch)
             if values is None:
                 raise ValueError("Embedding batch was not published")
+        if backfill_rows:
+            # Explicit one-time upgrade; ordinary warm replay stays batch-sized.
+            unique = {}
+            for text, vector in zip(batch, values):
+                if text in unique and not np.array_equal(unique[text], vector):
+                    raise ValueError('Conflicting legacy vectors for identical text')
+                unique[text] = vector
+            for text, vector in unique.items():
+                cache.write([text], vector[None, :])
         completed = max(completed, end)
         _save_checkpoint(checkpoint_path, EmbeddingCheckpoint(
             fingerprint=identity, encoder_fingerprint=cache.identity,

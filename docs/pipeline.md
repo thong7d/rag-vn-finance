@@ -144,6 +144,31 @@ Its manifest/report and a limited read-only retrieval canary are tracked under
 See [release retrieval](release-retrieval.md) for the shared adapter and remaining startup/API work.
 Controlled add/update/delete index proof and manifest-bound serving migration remain open.
 
+### Row reuse across controlled deltas
+
+The embedding runner now publishes immutable singleton cache entries alongside completed
+batches, under the same complete encoder/chunker identity. Changed batch membership can
+reuse unchanged text without encoding it again. Missing duplicate texts within a batch
+are encoded once and mapped back to their original positions. Normal warm replay reads
+only completed batch entries; it does not rewrite or revalidate all singleton entries.
+
+For older batch-only caches, replay the exact verified base input using `embed
+--backfill-rows` before constructing a delta. This mode preflights complete batch coverage
+and refuses missing batches before encoding, checkpoint writes or row backfill. It never
+downloads a model to fill a missing legacy batch. Use the original base config/order/cache
+and a compatible checkpoint. Conflicting vectors for identical text in older batches can
+cause immutable singleton publication to fail; preserve the original cache and investigate
+rather than overwrite a completed entry. Ordinary embedding can encode missing rows.
+
+A synthetic local integration case checks keep/update/delete/add through validation,
+chunking, cache, ordered vectors and real SQLite FTS, including stale-ID removal and
+byte-identical replay without changing the base artifact. Its tokenizer and encoder are
+fakes; full historical-corpus delta, dense rebuild/readback and real-model proof remain open.
+The 512-row, 1,024-dimension synthetic Windows I/O probe measured cold 7.6847s, warm 0.1927s
+and one-row delta 0.3468s, with 1,060 cache files. This is a small local diagnostic, not a
+full-corpus performance claim. Cold singleton publication costs two fsynced files per
+unique text; large-corpus filesystem scaling remains an explicit acceptance concern.
+
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks
 range from 53 to 256 model-input tokens. Corpus hash:

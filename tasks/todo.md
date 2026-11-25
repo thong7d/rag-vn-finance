@@ -2,6 +2,15 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+D2 row-reuse slice (2026-11-25): controlled synthetic keep/update/delete/add now crosses
+corpus/chunk/cache/vector/SQLite boundaries and detects stale sparse IDs. Missing inputs
+are deduplicated and singleton reuse is bound to full encoder/chunker identity; ordinary
+warm replay remains batch-sized. Explicit legacy --backfill-rows preflights complete batches,
+never encodes missing data, and rejects conflicting duplicate vectors. Independent final
+review found no residual correctness findings. Synthetic512 FP32x1024 probe: cold7.6847s,
+warm0.1927s, delta0.3468s/one encoded row, 1060files. Cold filesystem scaling, actual-corpus
+delta/dense readback and real-model quality remain open; this does not close D2.
+
 Retention scheduling slice (2026-11-25): opt-in main-only workflow uses a reviewed public
 GHCR digest, dedicated environment secret, preview by default and separately enabled apply.
 Sixteen structural/executed-shell cases pass with fake Docker/timeout boundaries; malformed
