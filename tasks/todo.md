@@ -2,6 +2,14 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+Retention scheduling slice (2026-11-25): opt-in main-only workflow uses a reviewed public
+GHCR digest, dedicated environment secret, preview by default and separately enabled apply.
+Sixteen structural/executed-shell cases pass with fake Docker/timeout boundaries; malformed
+boolean flags now fail closed. Exact per-run cleanup identity and preservation of run failure
+when cleanup also fails are covered. Independent re-review has no residual actionable findings.
+No actual timeout signals, current-image compatibility, hosted environment controls, schedule
+activation or production cleanup are established; O2/C3/C4 remain open.
+
 ## Foundation
 - [x] F1: Isolated Python 3.11 environment and runtime/dev lock; frozen install, lint and baseline build.
 - [x] F2: Branch, plan, acceptance contract and task ledger; preserve pre-existing files; atomic commits.

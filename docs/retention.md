@@ -99,3 +99,32 @@ for row locking. It has no schema CREATE grant, migration ownership or unrelated
 Eleven unit cases and sixty isolated PostgreSQL cases pass, including a real CLI subprocess
 preview/apply with that restricted role. No production role or scheduler is created by these
 tests. CLI raw receipts are in evidence/validation/retention-cli-20261124.
+
+## Scheduled workflow configuration
+
+`.github/workflows/retention.yml` is opt-in configuration, not evidence of an activated
+schedule. It runs only on main when `RETENTION_JOB_ENABLED=true`, using the `retention`
+GitHub environment and no GitHub token permissions. The daily schedule is 03:23 UTC.
+Configure a reviewed public GHCR image in `RETENTION_IMAGE` as an immutable sha256 digest,
+and a dedicated cleanup credential in the environment secret `RETENTION_DATABASE_URL`.
+The image must contain the current CLI and pass the release/security gates. The older
+locally tested runtime image predates this CLI and is not a suitable approved image.
+
+Leave `RETENTION_APPLY_ENABLED` unset or `false` for scheduled preview. Setting it to
+`true` permits manual apply and makes scheduled runs apply. A manual dispatch defaults
+to preview even when apply is enabled. Boolean flags must be exactly `true` or `false`;
+invalid values fail before Docker runs. Manual apply without the environment enable fails.
+Provision environment protections and review a preview against the intended database
+before enabling writes; the YAML environment name does not provision those protections.
+
+The container uses UID 10001, read-only root, a bounded temporary filesystem, no Linux
+capabilities and CPU/memory/PID limits. The CLI runs batches of 500 for at most ten cycles
+with a 60-second deadline. GNU timeout bounds docker run at 90 seconds, with TERM and a
+ten-second kill grace; the job itself is limited to five minutes. An EXIT trap force-removes
+only its run/attempt-specific container. Abrupt runner loss can still prevent trap execution.
+Database credentials are passed by environment name, never embedded in Docker argv.
+
+Local shell tests execute the YAML script with fake Docker/timeout boundaries, checking
+guards, preview/apply, failure status, exact cleanup identity and cleanup failure. They
+do not prove actual signals, image compatibility, hosted concurrency, environment controls
+or production execution. Activation and deployed effective-privilege checks remain open.

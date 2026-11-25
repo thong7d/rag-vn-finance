@@ -1,0 +1,65 @@
+name: Bounded retention job
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Commit cleanup using the approved dedicated credential
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  retention:
+    if: github.ref == 'refs/heads/main' && vars.RETENTION_JOB_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: retention
+    timeout-minutes: 5
+    concurrency:
+      group: finance-retention
+      cancel-in-progress: false
+    steps:
+      - name: Run approved immutable cleanup image
+        shell: bash
+        env:
+          RETENTION_DATABASE_URL: ${{ secrets.RETENTION_DATABASE_URL }}
+          RETENTION_IMAGE: ${{ vars.RETENTION_IMAGE }}
+          APPLY_ENABLED: ${{ vars.RETENTION_APPLY_ENABLED || 'false' }}
+          MANUAL_APPLY: ${{ inputs.apply || false }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RETENTION_IMAGE" =~ ^ghcr.io/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$ ]]; then
+            echo 'A reviewed GHCR image digest is required.' >&2
+            exit 2
+          fi
+          if [[ -z "$RETENTION_DATABASE_URL" ]]; then
+            echo 'Dedicated retention credential is required.' >&2
+            exit 2
+          fi
+          if [[ ! "$APPLY_ENABLED" =~ ^(true|false)$ || ! "$MANUAL_APPLY" =~ ^(true|false)$ ]]; then
+            echo 'Apply flags must be exactly true or false.' >&2
+            exit 2
+          fi
+          requested="$MANUAL_APPLY"
+          if [[ "$EVENT_NAME" == schedule ]]; then requested="$APPLY_ENABLED"; fi
+          if [[ "$requested" == true && "$APPLY_ENABLED" != true ]]; then
+            echo 'Apply is not enabled for this environment.' >&2
+            exit 2
+          fi
+          args=()
+          if [[ "$requested" == true ]]; then args+=(--apply); fi
+          container_name="finance-retention-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm --force "$container_name" >/dev/null 2>&1 || true' EXIT
+          docker pull "$RETENTION_IMAGE"
+          timeout --signal=TERM --kill-after=10s 90s docker run --rm --pull=never \
+            --name "$container_name" --read-only --user 10001:10001 \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --memory=256m --cpus=1 --pids-limit=128 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --env RETENTION_DATABASE_URL "$RETENTION_IMAGE" \
+            python /app/backend/retention_cli.py "${args[@]}" \
+            --batch-size 500 --max-batches 10 --timeout-seconds 60
