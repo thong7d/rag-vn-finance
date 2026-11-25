@@ -2,6 +2,14 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+E4 publication slice: evaluate_to_directory fsyncs report+checksum receipt and atomically
+publishes through shared immutable-directory helper. Existing output is refused before
+retrieval; errors remain incomplete artifacts; cancellation/failure cleans staging.
+Six real-filesystem cases cover preflight, failure, cancellation, explicit error reports
+and identical/different concurrent cooperating publishers. Preflight is not a namespace
+reservation; POSIX concurrent empty-directory replacement remains the shared helper limit.
+CLI, prior-report verification/resume, budgets/deadlines/judges and quality gates remain open.
+
 E1/E4 retrieval-only runner slice: evaluate_retrieval calls the exact ReleaseRetriever.retrieve
 single-query path; report binds release/input/implementation and preserves chunk slots,
 degradation and explicit evaluation_error without raw content. Invalid input is preflighted;

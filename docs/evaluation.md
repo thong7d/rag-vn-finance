@@ -64,3 +64,19 @@ time. The caller must supply provider budget/deadline/resource policies before a
 Persistent resume, CLI artifact publication, fixed-canary/generation/judge runners, confidence
 intervals and quality thresholds remain open. Fixture-based serving parity tests are not an
 actual 138-QA baseline or holdout result.
+
+`rag_release.eval_artifact.evaluate_to_directory` publishes the final report and a receipt
+as one immutable directory through the shared pipeline publication helper. Files are flushed
+and fsynced before rename. The receipt records report SHA256, release/input identity,
+publication implementation hash, counts and completeness. Failed evaluations are preserved
+as incomplete artifacts with explicit errors, not promoted into successful quality scores.
+Cancellation or write/publication failure removes the private staging directory.
+
+An existing output path is refused before retrieval, even for identical inputs. This API
+does not load/reuse a prior report or resume work. Preflight is not a path reservation:
+simultaneous callers may each perform retrieval under their own invocation budget. For
+cooperating publishers, identical complete artifacts reuse the winning directory; different
+artifacts are refused and leave the winner unchanged. The shared rename helper can replace
+an empty directory created concurrently on POSIX; callers must own the output namespace.
+It does not protect against arbitrary external filesystem mutation or guarantee power-loss
+durability of the parent directory. Use a fresh private output path for each intended run.
