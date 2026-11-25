@@ -255,7 +255,7 @@ async def drive_ask(harness, *, disconnect_after_token=False):
 async def test_accepted_request_is_committed_pending_before_any_provider_call(request_app):
     result = await drive_ask(request_app)
 
-    assert result["status"] == 200
+    assert result["status"] == 200, result["body"]
     pending = result["accepted_snapshot"]
     assert pending is not None, "HTTP acceptance must follow a durable pending request row"
     assert pending["status"] == "pending"

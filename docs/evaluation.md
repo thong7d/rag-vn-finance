@@ -41,3 +41,26 @@ hits it had retrieved. Its scores are not a production baseline for this protoco
 Reproducing serving behavior and the dense/sparse/hybrid/rerank/decomposition ablations
 remains E1/E5. AIO and RAGAS, judge errors, confidence intervals and promotion gates remain E4.
 No model-quality result is claimed by the split or metric unit tests.
+
+## Shared retrieval runner
+
+`rag_release.eval_runner.evaluate_retrieval` takes a verified serving `ReleaseRetriever`,
+an explicit list of QA mappings containing qa_id/question/qrels, an owned `run_sync` bridge
+and a required max_cases invocation budget. It prevalidates all cases before retrieval.
+The initial variant is explicitly `single_query`: each question is passed unchanged as
+the single query to the same `ReleaseRetriever.retrieve` used by serving. This evaluates
+shared retrieval/reranking, not decomposition, answer generation or judge quality.
+
+Reports bind release ID, ordered input hash and manifest final_k, and contain QA IDs,
+ordered chunk/document IDs, metrics and degradation outcomes. They omit questions, source
+texts, answers and raw exception messages. A retrieval failure produces evaluation_error;
+any such failure suppresses aggregate metrics instead of averaging successful cases only.
+Degraded cases retain measured retrieval metrics but cannot be marked gate_eligible.
+That field means a complete nondegraded retrieval report, not a passed promotion threshold.
+Cancellation propagates to the resource-owning caller.
+
+max_cases bounds retrieval invocations, not token/cost spend, provider attempts or elapsed
+time. The caller must supply provider budget/deadline/resource policies before an online run.
+Persistent resume, CLI artifact publication, fixed-canary/generation/judge runners, confidence
+intervals and quality thresholds remain open. Fixture-based serving parity tests are not an
+actual 138-QA baseline or holdout result.

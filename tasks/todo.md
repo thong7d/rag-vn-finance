@@ -2,6 +2,14 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+E1/E4 retrieval-only runner slice: evaluate_retrieval calls the exact ReleaseRetriever.retrieve
+single-query path; report binds release/input/implementation and preserves chunk slots,
+degradation and explicit evaluation_error without raw content. Invalid input is preflighted;
+errors suppress aggregate metrics, cancellation propagates, mismatched source releases fail.
+Independent review found no blocking defect after mixed-success and invalid-later-case tests.
+max_cases is invocation-only; online budgets/deadlines, CLI/resume, judges/generation,
+confidence intervals, actual baseline/ablations and quality promotion gates remain open.
+
 D2 actual-data subset: full pinned base9322docs/51634vectors reverified, then3 actual
 articles exercised keep/category-update/delete/cloned-text-add using offline pinned tokenizer
 and recorded vectors only. Target12chunks, nine staleIDs excluded, replay identical;
