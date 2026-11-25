@@ -80,3 +80,18 @@ artifacts are refused and leave the winner unchanged. The shared rename helper c
 an empty directory created concurrently on POSIX; callers must own the output namespace.
 It does not protect against arbitrary external filesystem mutation or guarantee power-loss
 durability of the parent directory. Use a fresh private output path for each intended run.
+
+`read_evaluation_artifact` requires an independently trusted report SHA256 plus expected
+release, ordered-input and evaluator-implementation hashes. Keep that digest outside the
+artifact directory; reading it back from the adjacent receipt does not establish trust.
+The reader hashes exact report bytes before parsing, requires canonical JSON, checks run
+bindings and receipt counters, and returns a content-free in-memory snapshot without
+retrieval. Degraded/incomplete statuses remain unchanged. Report reads are bounded to
+64 MiB and receipt reads to 8 KiB; the writer also refuses reports over the read bound.
+Direct directory/file symlinks are refused; the caller still owns the parent namespace.
+
+This checks byte identity and bindings, not signatures, semantic truth or an independently
+recomputed full report schema. The trusted digest must refer to output from the pinned
+evaluator. Publication implementation metadata in the adjacent receipt is syntactically
+validated, not independently authenticated by the report digest. This API does not resume
+partial work, retry errors or authorize using a report as a quality gate.

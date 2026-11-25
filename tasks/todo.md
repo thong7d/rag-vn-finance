@@ -2,6 +2,13 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+E4 verified-reader slice: read_evaluation_artifact needs an independently trusted report
+digest and exact release/input/evaluator implementation pins. Canonical bounded snapshots
+and receipt counts are checked, preserving incomplete/degraded reports. External digest
+cannot be replaced by a locally rebound receipt checksum. This is not semantic schema
+validation, authenticated publisher metadata or execution resume; trusted evaluator
+provenance and caller-owned namespace remain prerequisites.
+
 E4 publication slice: evaluate_to_directory fsyncs report+checksum receipt and atomically
 publishes through shared immutable-directory helper. Existing output is refused before
 retrieval; errors remain incomplete artifacts; cancellation/failure cleans staging.
