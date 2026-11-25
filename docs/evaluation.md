@@ -95,3 +95,34 @@ recomputed full report schema. The trusted digest must refer to output from the 
 evaluator. Publication implementation metadata in the adjacent receipt is syntactically
 validated, not independently authenticated by the report digest. This API does not resume
 partial work, retry errors or authorize using a report as a quality gate.
+
+## Checkpointed retrieval execution
+
+`rag_release.eval_resume.resume_retrieval` binds an ordered input snapshot, release,
+all `rag_release/*.py` source hashes, `uv.lock`, checkpoint implementation and a fixed
+max_attempts budget. Changed inputs, source dependencies or budget refuse the checkpoint.
+Fingerprinting source/lock files is not independent attestation of installed packages;
+use the frozen verified environment and immutable sources for a real evaluation run.
+
+Before each retrieval invocation, a reserved attempt is written with fsync and atomic
+replace. A cancelled, timed-out or process-interrupted attempt remains charged even if
+its outcome was not saved. Resume reuses completed case reports, including degraded/error
+outcomes; it does not silently retry errors. An interrupted case may use another attempt
+only if the original budget has capacity. Exhaustion raises without another provider call.
+Increasing the budget or changing code requires a separately reviewed new run, not editing
+the checkpoint to reset reservations. Failure to save a reservation prevents retrieval.
+
+A nonblocking kernel lock permits one cooperating writer per checkpoint. Windows uses
+[msvcrt.locking](https://docs.python.org/3/library/msvcrt.html); Unix uses
+[fcntl.flock](https://docs.python.org/3/library/fcntl.html). The lock file is retained;
+kernel ownership is released when the descriptor/process closes, so a stale filename
+does not require deletion. Never remove the lock inode while another writer may use it.
+
+deadline_seconds is a cooperative per-invocation timeout (at most one hour). max_attempts
+counts retriever invocations, not dense/rerank provider calls, tokens or dollars. Caller
+owns provider resources and run_sync thread draining; cancellation cannot forcibly stop
+synchronous provider work. Checkpoints contain hashes/IDs/results, not QA text or secrets.
+Their checksum detects accidental corruption, not malicious rewriting: keep the local
+namespace trusted. File fsync/replace does not claim parent-directory power-loss durability.
+This API returns the combined report; CLI, resume-to-final-artifact publication and online
+provider cost controls/judge runners remain separate work.

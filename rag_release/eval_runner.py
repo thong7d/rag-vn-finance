@@ -9,12 +9,8 @@ from rag_release.manifest import Sha256, canonical_hash, file_sha256
 from rag_release.serving_retrieval import ReleaseRetriever
 
 
-async def evaluate_retrieval(retriever: ReleaseRetriever, cases, *, run_sync, max_cases: int):
-    """Evaluate one-query retrieval only; callers own verified resources and execution budget.
-
-    max_cases bounds retrieval invocations, not provider tokens/dollars. Decomposition,
-    answer generation, judges, resume, deadlines and promotion decisions are separate.
-    """
+def prepare_retrieval_cases(retriever: ReleaseRetriever, cases, *, max_cases: int):
+    """Snapshot and validate every case before any external retrieval operation."""
     if not isinstance(retriever, ReleaseRetriever):
         raise ValueError('Evaluation requires the serving ReleaseRetriever')
     if type(max_cases) is not int or not 1 <= max_cases <= 10000:
@@ -34,6 +30,36 @@ async def evaluate_retrieval(retriever: ReleaseRetriever, cases, *, run_sync, ma
         retrieval_metrics([], qrels, k=k)
         seen.add(identifier)
         prepared.append({'qa_id': identifier, 'question': question, 'qrels': dict(qrels)})
+    return prepared
+
+
+def retrieval_implementation_hash():
+    directory = Path(__file__).parent
+    return canonical_hash({
+        'sources': {path.name: file_sha256(path) for path in sorted(directory.glob('*.py'))},
+        'lock_sha256': file_sha256(directory.parent / 'uv.lock'),
+    })
+
+
+def retrieval_report(retriever, prepared, outcomes, *, max_cases):
+    complete = all(row['status'] != 'evaluation_error' for row in outcomes)
+    metrics = None
+    if complete:
+        names = outcomes[0]['metrics']
+        metrics = {name: math.fsum(row['metrics'][name] for row in outcomes) / len(outcomes)
+                   for name in names}
+    return {'schema_version': 1, 'operation': 'retrieval-evaluation', 'variant': 'single_query',
+            'implementation_sha256': retrieval_implementation_hash(),
+            'release_id': retriever.manifest.release_id, 'input_sha256': canonical_hash(prepared),
+            'cutoff': retriever.manifest.retrieval.final_k, 'max_cases': max_cases, 'cases': outcomes,
+            'metrics': metrics, 'complete': complete,
+            'gate_eligible': all(row['status'] == 'ok' for row in outcomes)}
+
+
+async def evaluate_retrieval(retriever: ReleaseRetriever, cases, *, run_sync, max_cases: int):
+    """Single-query retrieval. max_cases is not a token/cost or elapsed-time budget."""
+    prepared = prepare_retrieval_cases(retriever, cases, max_cases=max_cases)
+    k = retriever.manifest.retrieval.final_k
     outcomes = []
     for row in prepared:
         try:
@@ -49,16 +75,4 @@ async def evaluate_retrieval(retriever: ReleaseRetriever, cases, *, run_sync, ma
             # Cancellation and process-level failures propagate; raw exception text is private.
             outcomes.append({'qa_id': row['qa_id'], 'status': 'evaluation_error',
                              'error_code': 'RETRIEVAL_FAILED'})
-    complete = all(row['status'] != 'evaluation_error' for row in outcomes)
-    metrics = None
-    if complete:
-        names = outcomes[0]['metrics']
-        metrics = {name: math.fsum(row['metrics'][name] for row in outcomes) / len(outcomes)
-                   for name in names}
-    return {'schema_version': 1, 'operation': 'retrieval-evaluation', 'variant': 'single_query',
-            'implementation_sha256': canonical_hash({
-                name: file_sha256(Path(__file__).parent / name) for name in
-                ['eval_runner.py', 'evaluation.py', 'serving_retrieval.py', 'retrieval.py', 'ranking.py']}),
-            'release_id': retriever.manifest.release_id, 'input_sha256': canonical_hash(prepared),
-            'cutoff': k, 'max_cases': max_cases, 'cases': outcomes, 'metrics': metrics,
-            'complete': complete, 'gate_eligible': all(row['status'] == 'ok' for row in outcomes)}
+    return retrieval_report(retriever, prepared, outcomes, max_cases=max_cases)

@@ -2,6 +2,15 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+E4 checkpointed retrieval slice: fixed ordered input/release/all-rag_release-source/lock
+identity and attempt budget; fsynced pre-call reservation survives interruption and remains
+charged. Completed ok/degraded/error cases are reused; errors never silently retried.
+Cooperative per-invocation deadline and kernel single-writer lock; actual subprocess tests
+prove cross-process exclusion and release after os._exit on this Windows environment.
+Independent review's missing sparse dependency fingerprint was fixed; final review has no
+blockers. Still not token/dollar accounting, installed-package attestation, CLI/final-artifact
+resume publication or judge/generation/online baseline acceptance.
+
 E4 verified-reader slice: read_evaluation_artifact needs an independently trusted report
 digest and exact release/input/evaluator implementation pins. Canonical bounded snapshots
 and receipt counts are checked, preserving incomplete/degraded reports. External digest
