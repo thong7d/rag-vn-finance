@@ -2,6 +2,13 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+D2 actual-data subset: full pinned base9322docs/51634vectors reverified, then3 actual
+articles exercised keep/category-update/delete/cloned-text-add using offline pinned tokenizer
+and recorded vectors only. Target12chunks, nine staleIDs excluded, replay identical;
+embedded Qdrant full vector readback for separate base/target candidates, base retains12.
+Evidence: evidence/validation/actual-delta-subset-20261125. This is metadata-only subset
+proof, not full-corpus delta/new-text inference/server-Qdrant/large-cache acceptance; D2 open.
+
 D2 row-reuse slice (2026-11-25): controlled synthetic keep/update/delete/add now crosses
 corpus/chunk/cache/vector/SQLite boundaries and detects stale sparse IDs. Missing inputs
 are deduplicated and singleton reuse is bound to full encoder/chunker identity; ordinary

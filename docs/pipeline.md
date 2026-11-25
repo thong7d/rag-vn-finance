@@ -169,6 +169,20 @@ and one-row delta 0.3468s, with 1,060 cache files. This is a small local diagnos
 full-corpus performance claim. Cold singleton publication costs two fsynced files per
 unique text; large-corpus filesystem scaling remains an explicit acceptance concern.
 
+The actual-data subset probe in `evidence/validation/actual-delta-subset-20261125/`
+first verifies all 9,322 documents and 51,634 recorded vectors against pinned hashes and
+ID mappings. It then uses three actual articles and the cached pinned E5 tokenizer:
+keep one, update another's category, delete the third and add a new document ID/URL
+with the third article's text. All twelve target chunk vectors are reused with an encoder
+that raises if called. Nine old chunk IDs disappear from sparse hydration; replay reports
+and artifact hashes match. Separate embedded Qdrant base/target candidates pass the
+builder's full vector/ID readback, and the base retains twelve points.
+
+This metadata-only/cloned-text probe verifies a narrow actual-data reuse path. It does
+not demonstrate new-text inference, full-corpus delta execution, Qdrant server/Cloud
+behavior or large-cache scaling. The evidence contains hashes/counts and the harness,
+not article text, vectors or credentials. Original artifacts remain local and unchanged.
+
 Pinned candidate chunking has been exercised on all 9,322 accepted source documents with
 `pipeline/configs/release-chunking.json` and the real E5 tokenizer. The resulting 51,634 chunks
 range from 53 to 256 model-input tokens. Corpus hash:
