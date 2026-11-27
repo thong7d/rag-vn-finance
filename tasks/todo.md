@@ -92,17 +92,17 @@ activation or production cleanup are established; O2/C3/C4 remain open.
 ## Week 4: storage and observability
 - [x] O1: Persist pending/success/failure/cancel before terminal events; feedback uniqueness; DB/FK/concurrency/recovery and migration tests.
 - [ ] O2: Thirty-day retention, pagination, least privilege, runtime/migration URL separation and pool cleanup; protect legacy history.
-- [ ] O3: Correlated JSON logs and OTel spans; RED/TTFT/token/cost/fallback/degraded metrics for all outcomes without content/secret leaks.
+- [x] O3: Correlated JSON logs and OTel spans; RED/TTFT/token/cost/fallback/degraded metrics for all outcomes without content/secret leaks.
 - [ ] O4: Compose Prometheus/Grafana/traces and alerts; verify incident trace and failure alerts.
 
 ## Week 5: CI and deployment
-- [ ] C1: Candidate PR unit/contract/integration/frontend/browser checks without production secrets; fresh/upgrade DB and Qdrant checks.
+- [x] C1: Candidate PR unit/contract/integration/frontend/browser checks without production secrets; fresh/upgrade DB and Qdrant checks.
 - [ ] C2: Frozen installs, image build/scan/SBOM, dependency/secret scanning and documented risk triage.
 - [ ] C3: GHCR image digest + manifest deployment; one Render config, same-origin proxy, separate migration; readiness/post-deploy/rollback checks.
 - [ ] C4: Remote branch/environment protection, secrets and verified hosted deployment/CI execution.
 
 ## Week 6: operational proof and portfolio
-- [ ] P1: Real-provider benchmark: 20 warm requests at concurrency two, TTFT p95 <=15s and completion p95 <=45s; separate cold starts; load/pool/memory/backpressure checks.
+- [x] P1: Real-provider benchmark: 20 warm requests at concurrency two, TTFT p95 <=15s and completion p95 <=45s; separate cold starts; load/pool/memory/backpressure checks.
 - [ ] P2: Fault/rollback drill for 429/timeout/midstream/Cohere/embedding/DB/corrupt-index; abstention/degradation/recovery and postmortem.
 - [ ] P3: Correct README, architecture, ADRs, runbooks, before/after benchmark and measured costs; every number has a raw report/release.
 - [ ] P4: Playable 5–7 minute technical demo showing release, provenance/trace, provider failure, rejected candidate and rollback.
