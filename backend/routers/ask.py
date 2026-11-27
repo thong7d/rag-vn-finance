@@ -33,7 +33,14 @@ from rag_release.retrieval import collect_rank_lists
 from pydantic import BaseModel
 
 from core.config import get_settings
-from core.logging import setup_logger
+from core.logging import bind_log_context, setup_logger
+from core.metrics import (
+    rag_degraded_total,
+    rag_request_duration_seconds,
+    rag_requests_total,
+    rag_ttft_seconds,
+)
+from core.tracing import new_trace_id, start_span
 from services import retrieval as retrieval_service
 from services.decomposer import decompose_query
 from services.generation import stream_answer
@@ -96,24 +103,31 @@ async def _pipeline_events(
     })
 
     if runtime is not None:
-        result = await runtime.retrieve(question, queries, run_sync=tracker.call)
+        with start_span("retrieval", release_id=runtime.release_id):
+            result = await runtime.retrieve(question, queries, run_sync=tracker.call)
         if result.degraded:
+            for mod in result.degraded:
+                rag_degraded_total.labels(modality=mod).inc()
             logger.warning("Retrieval degraded modalities=%s", ",".join(result.degraded))
         if not result.sources:
             yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
             return
-        async with aclosing(runtime.stream_answer(question, result.sources, message_id=message_id)) as stream:
-            async for chunk in stream:
-                yield chunk
+        with start_span("generation", release_id=runtime.release_id):
+            async with aclosing(runtime.stream_answer(question, result.sources, message_id=message_id)) as stream:
+                async for chunk in stream:
+                    yield chunk
         return
 
     settings = get_settings()
-    batch = await collect_rank_lists(
-        queries, dense=retrieval_service.dense_retrieve, sparse=retrieval_service.sparse_retrieve,
-        candidates=settings.top_k_hybrid, max_subqueries=settings.decompose_max_subqueries,
-        parallel_queries=settings.retrieval_parallel_queries, run_sync=tracker.call,
-    )
+    with start_span("retrieval.collect"):
+        batch = await collect_rank_lists(
+            queries, dense=retrieval_service.dense_retrieve, sparse=retrieval_service.sparse_retrieve,
+            candidates=settings.top_k_hybrid, max_subqueries=settings.decompose_max_subqueries,
+            parallel_queries=settings.retrieval_parallel_queries, run_sync=tracker.call,
+        )
     if batch.degraded:
+        for mod in batch.degraded:
+            rag_degraded_total.labels(modality=mod).inc()
         logger.warning("Retrieval degraded modalities=%s", ",".join(batch.degraded))
     if not any(batch.rank_lists):
         yield _sse("error", {"code": "RETRIEVAL_UNAVAILABLE", "message": "Retrieval is unavailable."})
@@ -163,66 +177,89 @@ async def _record_failure(message_id: str, status: str, code: str, started: floa
 async def _run_pipeline(
     question: str, decompose: bool, session_id: str, user_id: str, message_id: str,
     request_id: str | None = None, release_id: str | None = None, tracker: WorkTracker | None = None,
-    runtime: ReleaseRuntime | None = None,
+    runtime: ReleaseRuntime | None = None, trace_id: str | None = None,
 ):
     tracker = tracker or WorkTracker()
     started = time.perf_counter()
+    trace_id = trace_id or new_trace_id()
     sources, sub_queries = [], None
     events = _pipeline_events(question, decompose, session_id, user_id, message_id, tracker, runtime)
     terminal = False
-    try:
-        async with asyncio.timeout(get_settings().request_deadline_seconds):
-            yield _sse("meta", {
-                "request_id": request_id, "message_id": message_id,
-                "session_id": session_id, "release_id": release_id,
-            })
-            async for frame in events:
-                kind = frame.split("\n", 1)[0].removeprefix("event: ")
-                payload = json.loads(next(line[6:] for line in frame.splitlines() if line.startswith("data: ")))
-                if kind == "sources":
-                    sources = payload["sources"]
-                elif kind == "decomposition":
-                    sub_queries = payload["sub_queries"]
-                elif kind == "done":
-                    await complete_request(
-                        message_id=message_id, answer=payload["full_answer"],
-                        model=payload.get("model"), latency_ms=int((time.perf_counter() - started) * 1000),
-                        sources=sources, sub_queries=sub_queries,
-                    )
-                    terminal = True
-                    yield _sse("done", {
-                        **payload, "message_id": message_id,
-                        "request_id": request_id, "release_id": release_id,
-                    })
-                    return
-                elif kind == "error":
-                    code = payload.get("code", "PIPELINE_UNAVAILABLE")
-                    await fail_request(
-                        message_id=message_id, error_code=code,
-                        latency_ms=int((time.perf_counter() - started) * 1000),
-                    )
-                    terminal = True
-                    yield _sse("error", {"code": code, "message": "The answer could not be completed."})
-                    return
-                yield frame
-            raise RuntimeError("Pipeline ended without a terminal event")
-    except (asyncio.CancelledError, GeneratorExit):
-        if not terminal:
-            await _record_failure(message_id, "cancelled", "CLIENT_DISCONNECTED", started)
-        raise
-    except TimeoutError:
-        await _record_failure(message_id, "failed", "DEADLINE_EXCEEDED", started)
-        yield _sse("error", {"code": "DEADLINE_EXCEEDED", "message": "The request timed out."})
-    except Exception as exc:
-        code = "STORAGE_UNAVAILABLE" if isinstance(exc, HTTPException) and exc.status_code == 503 else "PIPELINE_UNAVAILABLE"
-        logger.error("Request failed error_type=%s", type(exc).__name__)
-        await _record_failure(message_id, "failed", code, started)
-        yield _sse("error", {"code": code, "message": "The answer could not be saved or completed."})
-    finally:
-        # Closing a suspended provider iterator must run its network cleanup.
-        with anyio.CancelScope(shield=True):
-            with anyio.move_on_after(5):
-                await events.aclose()
+    first_token_seen = False
+    with bind_log_context(request_id=request_id, trace_id=trace_id, release_id=release_id):
+        try:
+            async with asyncio.timeout(get_settings().request_deadline_seconds):
+                yield _sse("meta", {
+                    "request_id": request_id, "trace_id": trace_id, "message_id": message_id,
+                    "session_id": session_id, "release_id": release_id,
+                })
+                async for frame in events:
+                    kind = frame.split("\n", 1)[0].removeprefix("event: ")
+                    payload = json.loads(next(line[6:] for line in frame.splitlines() if line.startswith("data: ")))
+                    if kind == "sources":
+                        sources = payload["sources"]
+                    elif kind == "decomposition":
+                        sub_queries = payload["sub_queries"]
+                    elif kind == "token" and not first_token_seen:
+                        first_token_seen = True
+                        rag_ttft_seconds.labels(model=payload.get("model") or "unknown").observe(
+                            time.perf_counter() - started
+                        )
+                    elif kind == "done":
+                        elapsed = time.perf_counter() - started
+                        await complete_request(
+                            message_id=message_id, answer=payload["full_answer"],
+                            model=payload.get("model"), latency_ms=int(elapsed * 1000),
+                            sources=sources, sub_queries=sub_queries,
+                        )
+                        terminal = True
+                        rag_requests_total.labels(outcome="succeeded", degraded="false").inc()
+                        rag_request_duration_seconds.labels(outcome="succeeded").observe(elapsed)
+                        yield _sse("done", {
+                            **payload, "message_id": message_id,
+                            "request_id": request_id, "trace_id": trace_id, "release_id": release_id,
+                        })
+                        return
+                    elif kind == "error":
+                        elapsed = time.perf_counter() - started
+                        code = payload.get("code", "PIPELINE_UNAVAILABLE")
+                        await fail_request(
+                            message_id=message_id, error_code=code,
+                            latency_ms=int(elapsed * 1000),
+                        )
+                        terminal = True
+                        rag_requests_total.labels(outcome="failed", degraded="false").inc()
+                        rag_request_duration_seconds.labels(outcome="failed").observe(elapsed)
+                        yield _sse("error", {"code": code, "message": "The answer could not be completed."})
+                        return
+                    yield frame
+                raise RuntimeError("Pipeline ended without a terminal event")
+        except (asyncio.CancelledError, GeneratorExit):
+            if not terminal:
+                elapsed = time.perf_counter() - started
+                rag_requests_total.labels(outcome="cancelled", degraded="false").inc()
+                rag_request_duration_seconds.labels(outcome="cancelled").observe(elapsed)
+                await _record_failure(message_id, "cancelled", "CLIENT_DISCONNECTED", started)
+            raise
+        except TimeoutError:
+            elapsed = time.perf_counter() - started
+            rag_requests_total.labels(outcome="failed", degraded="false").inc()
+            rag_request_duration_seconds.labels(outcome="failed").observe(elapsed)
+            await _record_failure(message_id, "failed", "DEADLINE_EXCEEDED", started)
+            yield _sse("error", {"code": "DEADLINE_EXCEEDED", "message": "The request timed out."})
+        except Exception as exc:
+            elapsed = time.perf_counter() - started
+            code = "STORAGE_UNAVAILABLE" if isinstance(exc, HTTPException) and exc.status_code == 503 else "PIPELINE_UNAVAILABLE"
+            logger.error("Request failed error_type=%s", type(exc).__name__)
+            rag_requests_total.labels(outcome="failed", degraded="false").inc()
+            rag_request_duration_seconds.labels(outcome="failed").observe(elapsed)
+            await _record_failure(message_id, "failed", code, started)
+            yield _sse("error", {"code": code, "message": "The answer could not be saved or completed."})
+        finally:
+            # Closing a suspended provider iterator must run its network cleanup.
+            with anyio.CancelScope(shield=True):
+                with anyio.move_on_after(5):
+                    await events.aclose()
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
