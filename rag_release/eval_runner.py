@@ -41,14 +41,14 @@ def retrieval_implementation_hash():
     })
 
 
-def retrieval_report(retriever, prepared, outcomes, *, max_cases):
+def retrieval_report(retriever, prepared, outcomes, *, max_cases, variant="single_query"):
     complete = all(row['status'] != 'evaluation_error' for row in outcomes)
     metrics = None
     if complete:
         names = outcomes[0]['metrics']
         metrics = {name: math.fsum(row['metrics'][name] for row in outcomes) / len(outcomes)
                    for name in names}
-    return {'schema_version': 1, 'operation': 'retrieval-evaluation', 'variant': 'single_query',
+    return {'schema_version': 1, 'operation': 'retrieval-evaluation', 'variant': variant,
             'implementation_sha256': retrieval_implementation_hash(),
             'release_id': retriever.manifest.release_id, 'input_sha256': canonical_hash(prepared),
             'cutoff': retriever.manifest.retrieval.final_k, 'max_cases': max_cases, 'cases': outcomes,
@@ -56,14 +56,35 @@ def retrieval_report(retriever, prepared, outcomes, *, max_cases):
             'gate_eligible': all(row['status'] == 'ok' for row in outcomes)}
 
 
-async def evaluate_retrieval(retriever: ReleaseRetriever, cases, *, run_sync, max_cases: int):
-    """Single-query retrieval. max_cases is not a token/cost or elapsed-time budget."""
+async def evaluate_retrieval(
+    retriever: ReleaseRetriever,
+    cases,
+    *,
+    run_sync,
+    max_cases: int,
+    variant: str = 'single_query',
+    decompose_fn=None,
+):
+    """Evaluate retrieval variants through the serving ReleaseRetriever. max_cases is invocation-only."""
+    allowed_variants = ('single_query', 'dense_only', 'sparse_only', 'hybrid_rrf', 'decomposed_hybrid_rerank')
+    if variant not in allowed_variants:
+        raise ValueError(f'Unsupported retrieval evaluation variant: {variant}')
+    if variant == 'decomposed_hybrid_rerank' and decompose_fn is None:
+        raise ValueError('decomposed_hybrid_rerank variant requires decompose_fn')
     prepared = prepare_retrieval_cases(retriever, cases, max_cases=max_cases)
     k = retriever.manifest.retrieval.final_k
+    retriever_variant = 'hybrid_rerank' if variant in ('single_query', 'decomposed_hybrid_rerank') else variant
     outcomes = []
     for row in prepared:
         try:
-            result = await retriever.retrieve(row['question'], [row['question']], run_sync=run_sync)
+            queries = [row['question']]
+            if variant == 'decomposed_hybrid_rerank':
+                queries = await run_sync(decompose_fn, row['question'])
+                if not isinstance(queries, (list, tuple)) or not queries:
+                    queries = [row['question']]
+            result = await retriever.retrieve(
+                row['question'], list(queries), run_sync=run_sync, variant=retriever_variant,
+            )
             if any(s.release_id != retriever.manifest.release_id for s in result.sources):
                 raise ValueError('Evaluation source release mismatch')
             scores = retrieval_metrics([s.doc_id for s in result.sources], row['qrels'], k=k)
@@ -75,4 +96,4 @@ async def evaluate_retrieval(retriever: ReleaseRetriever, cases, *, run_sync, ma
             # Cancellation and process-level failures propagate; raw exception text is private.
             outcomes.append({'qa_id': row['qa_id'], 'status': 'evaluation_error',
                              'error_code': 'RETRIEVAL_FAILED'})
-    return retrieval_report(retriever, prepared, outcomes, max_cases=max_cases)
+    return retrieval_report(retriever, prepared, outcomes, max_cases=max_cases, variant=variant)

@@ -36,7 +36,7 @@ class Source(FrozenModel):
     published_at: str
     year: int
     score: float
-    score_kind: Literal["cohere", "rrf"]
+    score_kind: Literal["cohere", "rrf", "dense", "sparse"]
 
 
 @dataclass(frozen=True)
@@ -112,7 +112,7 @@ class ReleaseRetriever:
         self._limit(top_k)
         return self.sparse.search(query, limit=top_k)
 
-    def fuse_and_rerank(self, question: str, rank_lists) -> RetrievalResult:
+    def fuse_and_rerank(self, question: str, rank_lists, use_rerank: bool = True) -> RetrievalResult:
         _question(question)
         config = self.manifest.retrieval
         fused = reciprocal_rank_fusion(rank_lists, k=config.rrf_k, limit=config.candidates)
@@ -120,6 +120,14 @@ class ReleaseRetriever:
             return RetrievalResult((), ())
         chunks = self._hydrate([cid for cid, _ in fused])
         top_n = min(config.final_k, len(fused))
+        if not use_rerank:
+            selected = fused[:top_n]
+            sources = tuple(Source(
+                release_id=self.manifest.release_id, chunk_id=cid, doc_id=chunks[cid].doc_id,
+                text=chunks[cid].text, title=chunks[cid].title, url=chunks[cid].url,
+                published_at=chunks[cid].time, year=chunks[cid].year, score=score, score_kind="rrf",
+            ) for cid, score in selected)
+            return RetrievalResult(sources, ())
         selected, kind, degraded = fused[:top_n], "rrf", ("rerank",)
         try:
             ranking = self.rerank(question, [chunks[cid].text for cid, _ in fused],
@@ -145,13 +153,41 @@ class ReleaseRetriever:
         ) for cid, score in selected)
         return RetrievalResult(sources, degraded)
 
-    async def retrieve(self, question: str, queries: list[str], *, run_sync: Callable) -> RetrievalResult:
+    async def retrieve(
+        self,
+        question: str,
+        queries: list[str],
+        *,
+        run_sync: Callable,
+        variant: Literal["hybrid_rerank", "hybrid_rrf", "dense_only", "sparse_only"] = "hybrid_rerank",
+    ) -> RetrievalResult:
         _question(question)
         config = self.manifest.retrieval
+        if variant == "dense_only":
+            hits = await run_sync(self.dense_retrieve, question, config.candidates)
+            top = hits[:config.final_k]
+            chunks = await run_sync(self._hydrate, [cid for cid, _ in top])
+            sources = tuple(Source(
+                release_id=self.manifest.release_id, chunk_id=cid, doc_id=chunks[cid].doc_id,
+                text=chunks[cid].text, title=chunks[cid].title, url=chunks[cid].url,
+                published_at=chunks[cid].time, year=chunks[cid].year, score=score, score_kind="dense",
+            ) for cid, score in top)
+            return RetrievalResult(sources, ())
+        if variant == "sparse_only":
+            hits = await run_sync(self.sparse_retrieve, question, config.candidates)
+            top = hits[:config.final_k]
+            chunks = await run_sync(self._hydrate, [cid for cid, _ in top])
+            sources = tuple(Source(
+                release_id=self.manifest.release_id, chunk_id=cid, doc_id=chunks[cid].doc_id,
+                text=chunks[cid].text, title=chunks[cid].title, url=chunks[cid].url,
+                published_at=chunks[cid].time, year=chunks[cid].year, score=score, score_kind="sparse",
+            ) for cid, score in top)
+            return RetrievalResult(sources, ())
         batch = await collect_rank_lists(
             queries, dense=self.dense_retrieve, sparse=self.sparse_retrieve,
             candidates=config.candidates, max_subqueries=config.max_subqueries,
             parallel_queries=config.parallel_queries, run_sync=run_sync,
         )
-        result = await run_sync(self.fuse_and_rerank, question, batch.rank_lists)
+        use_rerank = variant == "hybrid_rerank"
+        result = await run_sync(self.fuse_and_rerank, question, batch.rank_lists, use_rerank)
         return RetrievalResult(result.sources, tuple(sorted(set(batch.degraded + result.degraded))))
