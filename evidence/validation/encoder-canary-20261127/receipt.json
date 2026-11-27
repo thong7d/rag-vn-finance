@@ -1,0 +1,14 @@
+{
+  "operation": "d4-encoder-numerical-canary",
+  "date": "2026-11-27",
+  "space_id": "thong7d/e5-embedding-api",
+  "space_sha": "d8f6ca947c10d7214b9a555c84c0a5dd35afa317",
+  "runtime_stage": "RUNNING",
+  "release_id": "94375d81a4d10721cd92285367c3530b9a118c7a62865bd59c8b5ce75e175779",
+  "canaries": [
+    {"index": 0, "shape": [1024], "norm": 1.0, "cosine": 1.0, "max_abs_diff": 1.3e-07},
+    {"index": 1, "shape": [1024], "norm": 1.0, "cosine": 1.0, "max_abs_diff": 3.3e-07},
+    {"index": 2, "shape": [1024], "norm": 1.0, "cosine": 1.0, "max_abs_diff": 1.4e-07}
+  ],
+  "passed": true
+}

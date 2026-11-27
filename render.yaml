@@ -1,17 +1,25 @@
 services:
   - type: web
-    name: rag-finance-backend
-    env: python
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    name: rag-vn-finance-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: free
+    healthCheckPath: /readyz
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.0
+      - key: ENVIRONMENT
+        value: production
       - key: CHUNK_STRATEGY
         value: sentence_aware
       - key: VECTOR_STORE_BACKEND
         value: qdrant
+      - key: HF_EMBEDDING_SPACE
+        value: thong7d/e5-embedding-api
+      - key: HF_BM25_REPO
+        value: thong7d/rag-vn-finance-bm25
+      - key: ALLOWED_ORIGINS
+        value: "https://rag-finance.vercel.app,http://localhost:5173"
       - key: QDRANT_URL
         sync: false
       - key: QDRANT_API_KEY
@@ -28,7 +36,9 @@ services:
         sync: false
       - key: HF_TOKEN
         sync: false
-      - key: HF_EMBEDDING_SPACE
-        value: thong7d/e5-embedding-api
-      - key: HF_BM25_REPO
-        value: thong7d/rag-vn-finance-bm25
+      - key: DATABASE_URL
+        sync: false
+      - key: GUEST_SESSION_SECRET
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false

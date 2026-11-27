@@ -1,10 +1,10 @@
-name: CI — Lint & Smoke Test
+name: CI — Candidate & Smoke Test
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "microservices-migration"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "microservices-migration"]
 
 jobs:
   lint-frontend:
@@ -21,28 +21,62 @@ jobs:
       - name: Lint
         working-directory: frontend
         run: npm run lint
+      - name: Unit Tests
+        working-directory: frontend
+        run: node --test tests/*.test.mjs
       - name: Build
         working-directory: frontend
         run: npm run build
 
-  lint-backend:
-    name: Lint Backend (ruff)
+  lint-and-test-backend:
+    name: Candidate Backend Lint & Tests (No Prod Secrets)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v4
         with:
-          python-version: "3.11"
-      - name: Install ruff
-        run: pip install ruff
-      - name: Lint backend
-        run: ruff check backend/ --select E,F,W --ignore E501
+          enable-cache: true
+      - name: Install frozen dependencies
+        run: uv sync --frozen --no-group pipeline --no-group gpu
+      - name: Lint backend & rag_release
+        run: uv run ruff check backend/ rag_release/ tests/unit tests/integration --select E,F,W --ignore E501
+      - name: Run unit & integration suite
+        run: uv run pytest tests/unit tests/integration -q --tb=short
+
+  container-security-scan:
+    name: Build Image, SBOM & CVE Gate
+    runs-on: ubuntu-latest
+    needs: [lint-and-test-backend]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build committed runtime image
+        run: |
+          docker build -f backend/Dockerfile \
+            --build-arg VCS_REF="${{ github.sha }}" \
+            -t rag-vn-finance-candidate:${{ github.sha }} .
+      - name: Generate SPDX SBOM & Scan HIGH/CRITICAL CVEs (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: rag-vn-finance-candidate:${{ github.sha }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: false
+      - name: Upload Trivy scan report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-scan-report
+          path: trivy-results.sarif
 
   smoke-test:
-    name: Smoke Test (10 samples)
+    name: Post-Deploy Smoke Test (main only)
     runs-on: ubuntu-latest
-    needs: [lint-frontend, lint-backend]
-    if: github.event_name == 'push'
+    needs: [lint-frontend, lint-and-test-backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

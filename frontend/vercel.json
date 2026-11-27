@@ -1,5 +1,20 @@
 {
   "rewrites": [
-    { "source": "/(.*)", "destination": "/" }
+    {
+      "source": "/api/:path*",
+      "destination": "https://rag-vn-finance-backend.onrender.com/api/:path*"
+    },
+    {
+      "source": "/readyz",
+      "destination": "https://rag-vn-finance-backend.onrender.com/readyz"
+    },
+    {
+      "source": "/livez",
+      "destination": "https://rag-vn-finance-backend.onrender.com/livez"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/"
+    }
   ]
 }
