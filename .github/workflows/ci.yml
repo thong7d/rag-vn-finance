@@ -57,20 +57,16 @@ jobs:
             --build-arg VCS_REF="${{ github.sha }}" \
             -t rag-vn-finance-candidate:${{ github.sha }} .
       - name: Generate SPDX SBOM & Scan HIGH/CRITICAL CVEs (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: rag-vn-finance-candidate:${{ github.sha }}
-          format: sarif
-          output: trivy-results.sarif
-          severity: CRITICAL,HIGH
-          exit-code: "1"
-          ignore-unfixed: false
-      - name: Upload Trivy scan report
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          trivy image --format spdx-json --output sbom.spdx.json rag-vn-finance-candidate:${{ github.sha }}
+          trivy image --severity CRITICAL,HIGH --exit-code 1 rag-vn-finance-candidate:${{ github.sha }}
+      - name: Upload SBOM artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trivy-scan-report
-          path: trivy-results.sarif
+          name: sbom-spdx
+          path: sbom.spdx.json
 
   smoke-test:
     name: Post-Deploy Smoke Test (main only)

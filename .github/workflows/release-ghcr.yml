@@ -32,12 +32,9 @@ jobs:
             --build-arg VCS_REF="${{ github.sha }}" \
             -t ghcr.io/${{ github.repository_owner }}/rag-vn-finance:${{ github.sha }} .
       - name: Scan for CRITICAL/HIGH CVEs before push
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/rag-vn-finance:${{ github.sha }}
-          severity: CRITICAL,HIGH
-          exit-code: "1"
-          ignore-unfixed: false
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          trivy image --severity CRITICAL,HIGH --exit-code 1 ghcr.io/${{ github.repository_owner }}/rag-vn-finance:${{ github.sha }}
       - name: Push image by digest
         id: push
         run: |
@@ -45,6 +42,12 @@ jobs:
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/${{ github.repository_owner }}/rag-vn-finance:${{ github.sha }})
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
       - name: Trigger Render Deploy Hook
-        if: inputs.deploy_to_render == true && secrets.RENDER_DEPLOY_HOOK != ''
+        if: inputs.deploy_to_render == true
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
-          curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+          if [ -n "$RENDER_DEPLOY_HOOK" ]; then
+            curl -fsSL -X POST "$RENDER_DEPLOY_HOOK"
+          else
+            echo "RENDER_DEPLOY_HOOK secret not configured; skipping trigger."
+          fi

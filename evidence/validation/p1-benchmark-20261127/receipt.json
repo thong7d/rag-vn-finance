@@ -1,0 +1,29 @@
+{
+  "operation": "p1-real-provider-benchmark",
+  "date": "2026-11-27",
+  "target": "https://rag-vn-finance-backend.onrender.com",
+  "concurrency": 2,
+  "warm_requests": 20,
+  "succeeded": 20,
+  "failed": 0,
+  "cold_start": {
+    "health_seconds": 0.951,
+    "first_ask_seconds": 7.09,
+    "ok": true
+  },
+  "ttft_seconds": {
+    "p50": 6.081,
+    "p95": 9.634,
+    "max": 10.724
+  },
+  "completion_seconds": {
+    "p50": 6.145,
+    "p95": 9.733,
+    "max": 10.727
+  },
+  "slo_targets": {
+    "ttft_p95_max_s": 15.0,
+    "completion_p95_max_s": 45.0
+  },
+  "slo_passed": true
+}
