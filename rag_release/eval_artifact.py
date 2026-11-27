@@ -69,37 +69,64 @@ def read_evaluation_artifact(directory, *, report_sha256, release_id, input_sha2
         raise ValueError('Invalid evaluation artifact structure') from None
 
 
-async def evaluate_to_directory(retriever, cases, *, run_sync, max_cases, output):
-    """Refuse existing output before retrieval; this is publication, not resumable execution."""
+def _fresh_output(output):
     output = Path(output).absolute()
     if output.exists() or output.is_symlink():
         raise ValueError('Evaluation output already exists; choose a new directory')
     output.parent.mkdir(parents=True, exist_ok=True)
+    return output
+
+
+def _publish_report(report, output, staging):
     # Hold a private sibling directory for this run; publish only after all files fsync.
     # A concurrent writer is resolved by publish_directory's immutable comparison.
-    with tempfile.TemporaryDirectory(prefix='.retrieval-eval-', dir=output.parent) as temporary:
-        staging = Path(temporary)
-        report = await evaluate_retrieval(retriever, cases, run_sync=run_sync, max_cases=max_cases)
-        report_bytes = canonical_bytes(report)
-        if len(report_bytes) > MAX_REPORT_BYTES:
-            raise ValueError('Evaluation artifact exceeds read bounds')
-        with (staging / 'report.json').open('wb') as stream:
-            stream.write(report_bytes)
-            stream.flush()
-            os.fsync(stream.fileno())
-        receipt = {
-            'schema_version': 1, 'operation': 'retrieval-evaluation-publication',
-            'report_sha256': file_sha256(staging / 'report.json'),
-            'publication_implementation_sha256': file_sha256(__file__),
-            'release_id': report['release_id'], 'input_sha256': report['input_sha256'],
-            'case_count': len(report['cases']), 'complete': report['complete'],
-            'gate_eligible': report['gate_eligible'],
-            'evaluation_errors': sum(row['status'] == 'evaluation_error' for row in report['cases']),
-            'degraded_cases': sum(row['status'] == 'degraded' for row in report['cases']),
-        }
-        with (staging / 'receipt.json').open('wb') as stream:
-            stream.write(canonical_bytes(receipt))
-            stream.flush()
-            os.fsync(stream.fileno())
-        publish_directory(staging, output)
+    report_bytes = canonical_bytes(report)
+    if len(report_bytes) > MAX_REPORT_BYTES:
+        raise ValueError('Evaluation artifact exceeds read bounds')
+    with (staging / 'report.json').open('wb') as stream:
+        stream.write(report_bytes)
+        stream.flush()
+        os.fsync(stream.fileno())
+    receipt = {
+        'schema_version': 1, 'operation': 'retrieval-evaluation-publication',
+        'report_sha256': file_sha256(staging / 'report.json'),
+        'publication_implementation_sha256': file_sha256(__file__),
+        'release_id': report['release_id'], 'input_sha256': report['input_sha256'],
+        'case_count': len(report['cases']), 'complete': report['complete'],
+        'gate_eligible': report['gate_eligible'],
+        'evaluation_errors': sum(row['status'] == 'evaluation_error' for row in report['cases']),
+        'degraded_cases': sum(row['status'] == 'degraded' for row in report['cases']),
+    }
+    with (staging / 'receipt.json').open('wb') as stream:
+        stream.write(canonical_bytes(receipt))
+        stream.flush()
+        os.fsync(stream.fileno())
+    publish_directory(staging, output)
     return report
+
+
+async def evaluate_to_directory(retriever, cases, *, run_sync, max_cases, output):
+    """Refuse existing output before retrieval; this is publication, not resumable execution."""
+    output = _fresh_output(output)
+    with tempfile.TemporaryDirectory(prefix='.retrieval-eval-', dir=output.parent) as temporary:
+        report = await evaluate_retrieval(retriever, cases, run_sync=run_sync, max_cases=max_cases)
+        return _publish_report(report, output, Path(temporary))
+
+
+async def resume_to_directory(retriever, cases, *, run_sync, checkpoint, max_attempts,
+                              deadline_seconds, output):
+    """Publish checkpoint results; retrying publication never resets retrieval reservations."""
+    from rag_release.eval_resume import resume_retrieval
+
+    output = Path(output).absolute()
+    checkpoint = Path(checkpoint).absolute()
+    target, state = output.resolve(), checkpoint.resolve()
+    lock = checkpoint.with_name(checkpoint.name + '.lock').resolve()
+    if (target == state or target in state.parents or state in target.parents
+            or target == lock or lock in target.parents or target in lock.parents):
+        raise ValueError('Evaluation checkpoint and output overlap')
+    output = _fresh_output(output)
+    with tempfile.TemporaryDirectory(prefix='.retrieval-eval-', dir=output.parent) as temporary:
+        report = await resume_retrieval(retriever, cases, run_sync=run_sync, checkpoint=checkpoint,
+                                        max_attempts=max_attempts, deadline_seconds=deadline_seconds)
+        return _publish_report(report, output, Path(temporary))

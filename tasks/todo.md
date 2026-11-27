@@ -2,6 +2,13 @@
 
 A checked item requires authoritative evidence. Preserve the full approved objective across turns.
 
+E4 resume-publication composition: resume_to_directory shares final report/receipt writer,
+allocates staging before retrieval and rejects resolved checkpoint/lock/output overlap
+before mkdir/provider calls. A final publication failure can retry completed checkpoint
+results without spending another attempt. Existing output stays refused; cancellation
+leaves charged checkpoint state without a final artifact. CLI/lifecycle/provider cost and
+generation/judge/quality acceptance remain open.
+
 E4 checkpointed retrieval slice: fixed ordered input/release/all-rag_release-source/lock
 identity and attempt budget; fsynced pre-call reservation survives interruption and remains
 charged. Completed ok/degraded/error cases are reused; errors never silently retried.

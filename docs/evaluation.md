@@ -126,3 +126,17 @@ Their checksum detects accidental corruption, not malicious rewriting: keep the 
 namespace trusted. File fsync/replace does not claim parent-directory power-loss durability.
 This API returns the combined report; CLI, resume-to-final-artifact publication and online
 provider cost controls/judge runners remain separate work.
+
+`rag_release.eval_artifact.resume_to_directory` combines the checkpointed runner with
+final immutable publication. Keep the checkpoint and its retained lock file outside the
+output directory; neither file may be an ancestor of the output. Resolved path overlap
+is rejected before creating output parents or invoking retrieval. Existing final output
+is still refused; there is no automatic trust of an adjacent receipt or report.
+
+The wrapper allocates private staging before retrieval. If final publication fails,
+completed case results remain in the checkpoint: retrying with the same code, input and
+budget can publish them without another retrieval or reservation. Cancellation retains
+the interrupted reservation and leaves no final report. The same canonical report/receipt
+writer is shared with evaluate_to_directory. The deadline bounds checkpointed retrieval
+cooperatively; synchronous report writes/publication are outside that deadline. This
+closes resume-to-artifact composition, not CLI lifecycle, online cost controls or judges.
