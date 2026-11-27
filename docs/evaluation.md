@@ -140,3 +140,19 @@ the interrupted reservation and leaves no final report. The same canonical repor
 writer is shared with evaluate_to_directory. The deadline bounds checkpointed retrieval
 cooperatively; synchronous report writes/publication are outside that deadline. This
 closes resume-to-artifact composition, not CLI lifecycle, online cost controls or judges.
+
+## Versioned Judges, Release Gate, and 30 Extra Cases
+
+`rag_release.eval_judges` separates `aio` and `ragas` judge runners with pinned
+prompt hashes (`prompt_sha256`), `judge_version`, and `implementation_sha256`. Any
+generation or judge failure is recorded as `evaluation_error` and sets
+`complete=False` and `gate_eligible=False` instead of turning errors into `0.0`.
+`evaluate_release_gate` requires zero errors/degradation, `Hit@k` and `MRR@k`
+decline `<= 0.02`, and holdout RAGAS `faithfulness >= 0.90` and
+`answer_relevancy >= 0.80`.
+
+Candidate extra adversarial/edge cases (30 rows: 6 each for `multi_hop`,
+`temporal`, `unanswerable`, `conflicting_numbers`, `prompt_injection`) are staged at
+`eval/extra_30_cases_candidates.jsonl` with
+`review_status="pending_human_review"`; they require explicit human review sign-off
+before E3 can be marked complete.
